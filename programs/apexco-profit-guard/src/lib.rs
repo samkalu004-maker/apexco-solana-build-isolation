@@ -1694,6 +1694,15 @@ pub mod apexco_profit_guard {
         ];
         invoke(&leg_two, &leg_two_infos)?;
 
+        // The round trip must consume exactly the intermediate delta produced
+        // by leg one. Any leftover delta would otherwise be stranded in the
+        // user's account and misreported as a completed SOL -> token -> SOL route.
+        ctx.accounts.intermediate_token_account.reload()?;
+        require!(
+            ctx.accounts.intermediate_token_account.amount == intermediate_before,
+            GuardError::IntermediateBalanceNotRestored
+        );
+
         ctx.accounts.base_token_account.reload()?;
         let required = required_balance_with_cost_budgets(
             base_before,
@@ -3197,6 +3206,8 @@ pub enum GuardError {
     IntermediateFloorNotMet,
     #[msg("The first leg produced zero intermediate tokens.")]
     ZeroIntermediateOutput,
+    #[msg("The intermediate token balance was not restored to its pre-route value.")]
+    IntermediateBalanceNotRestored,
     #[msg("Input and output token accounts must differ.")]
     SameTokenAccount,
     #[msg("Input and output token mints must differ.")]
