@@ -1,6 +1,6 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, bpf_loader, entrypoint::ProgramResult,
+        account_info::AccountInfo, entrypoint::ProgramResult,
         program_error::ProgramError, program_option::COption, program_pack::Pack, pubkey::Pubkey,
         system_program,
     },
@@ -29,6 +29,40 @@ static FAIL_SECOND_CPI: AtomicBool = AtomicBool::new(false);
 static CPI_COUNT: AtomicUsize = AtomicUsize::new(0);
 static SECOND_LEG_INPUT: AtomicU64 = AtomicU64::new(0);
 static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+fn mock_token_program(
+    _program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    data: &[u8],
+) -> ProgramResult {
+    if data.len() != 9 || data[0] != 3 || accounts.len() < 3 {
+        return Err(ProgramError::InvalidInstructionData);
+    }
+    let amount = u64::from_le_bytes(data[1..9].try_into().unwrap());
+    if !accounts[2].is_signer {
+        return Err(ProgramError::MissingRequiredSignature);
+    }
+    let source_owner = {
+        let source_data = accounts[0].try_borrow_data()?;
+        Pubkey::new_from_array(source_data[32..64].try_into().unwrap())
+    };
+    if source_owner != *accounts[2].key {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let mut source_data = accounts[0].try_borrow_mut_data()?;
+    let mut destination_data = accounts[1].try_borrow_mut_data()?;
+    let source_amount = u64::from_le_bytes(source_data[64..72].try_into().unwrap());
+    let destination_amount = u64::from_le_bytes(destination_data[64..72].try_into().unwrap());
+    let new_source = source_amount
+        .checked_sub(amount)
+        .ok_or(ProgramError::InsufficientFunds)?;
+    let new_destination = destination_amount
+        .checked_add(amount)
+        .ok_or(ProgramError::InvalidArgument)?;
+    source_data[64..72].copy_from_slice(&new_source.to_le_bytes());
+    destination_data[64..72].copy_from_slice(&new_destination.to_le_bytes());
+    Ok(())
+}
 
 fn raw_account(owner: Pubkey, data: Vec<u8>) -> SolanaAccount {
     SolanaAccount {
@@ -201,7 +235,7 @@ async fn setup(
     test.add_program(
         "spl_token",
         spl_token::ID,
-        processor!(spl_token::processor::Processor::process),
+        processor!(mock_token_program),
     );
 
     let authority = Keypair::new();
