@@ -1,8 +1,7 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult,
-        program_error::ProgramError, program_option::COption, program_pack::Pack, pubkey::Pubkey,
-        system_program,
+        account_info::AccountInfo, entrypoint::ProgramResult, program_error::ProgramError,
+        program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -38,7 +37,9 @@ fn executable_account() -> SolanaAccount {
     SolanaAccount {
         lamports: 1,
         data: vec![],
-        owner: "BPFLoader2111111111111111111111111111111111".parse().unwrap(),
+        owner: "BPFLoader2111111111111111111111111111111111"
+            .parse()
+            .unwrap(),
         executable: true,
         rent_epoch: 0,
     }
@@ -114,7 +115,13 @@ fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
     raw_swap_transfer(&accounts[3], &accounts[4], amount_in, amount_out)
 }
 
-fn mock_token_program(_program_id: &Pubkey, _accounts: &[AccountInfo], _data: &[u8]) -> ProgramResult { Ok(()) }
+fn mock_token_program(
+    _program_id: &Pubkey,
+    _accounts: &[AccountInfo],
+    _data: &[u8],
+) -> ProgramResult {
+    Ok(())
+}
 
 fn anchor_entrypoint_for_program_test<'a, 'b, 'c, 'd>(
     program_id: &'a Pubkey,
@@ -235,11 +242,7 @@ async fn setup_with_intermediate_balance(
         RAYDIUM_CLMM_PROGRAM_ID,
         processor!(mock_raydium_clmm),
     );
-    test.add_program(
-        "spl_token",
-        spl_token::ID,
-        processor!(mock_token_program),
-    );
+    test.add_program("spl_token", spl_token::ID, processor!(mock_token_program));
     test.add_account(TOKEN_2022_PROGRAM_ID, executable_account());
     test.add_account(MEMO_PROGRAM_ID, executable_account());
 
