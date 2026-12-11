@@ -1,8 +1,7 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult,
-        program_error::ProgramError, program_option::COption, program_pack::Pack, pubkey::Pubkey,
-        system_program,
+        account_info::AccountInfo, entrypoint::ProgramResult, program_error::ProgramError,
+        program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -232,11 +231,7 @@ async fn setup(
         RAYDIUM_CPMM_PROGRAM_ID,
         processor!(mock_raydium_cpmm),
     );
-    test.add_program(
-        "spl_token",
-        spl_token::ID,
-        processor!(mock_token_program),
-    );
+    test.add_program("spl_token", spl_token::ID, processor!(mock_token_program));
 
     let authority = Keypair::new();
     let payer = authority.pubkey();

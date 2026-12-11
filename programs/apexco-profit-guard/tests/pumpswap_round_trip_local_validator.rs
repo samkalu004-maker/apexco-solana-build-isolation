@@ -255,11 +255,7 @@ async fn setup_with_liquidity(
         PUMP_SWAP_PROGRAM_ID,
         processor!(mock_pumpswap),
     );
-    test.add_program(
-        "spl_token",
-        spl_token::ID,
-        processor!(mock_token_program),
-    );
+    test.add_program("spl_token", spl_token::ID, processor!(mock_token_program));
 
     let authority = Keypair::new();
     let payer = authority.pubkey();
