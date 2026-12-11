@@ -32,7 +32,11 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add programs Cargo.lock
             git commit -m "style: apply rustfmt and pin Cargo dependency graph"
+            if [[ -n "${GITHUB_HEAD_REF:-}" ]]; then
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          else
             git push
+          fi
           fi
       - name: Verify Rust formatting
         run: cargo fmt --all -- --check
