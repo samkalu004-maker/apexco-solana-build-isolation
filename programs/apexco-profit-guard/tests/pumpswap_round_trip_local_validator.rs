@@ -1,7 +1,13 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, program::{invoke, invoke_signed}, program_error::ProgramError, program_option::COption,
-        program_pack::Pack, pubkey::Pubkey, system_program,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
+        program::{invoke, invoke_signed},
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
+        system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -91,7 +97,12 @@ fn token_transfer(
     signer_seeds: Option<&[&[u8]]>,
 ) -> ProgramResult {
     let instruction = spl_token::instruction::transfer(
-        token_program.key, source.key, destination.key, authority.key, &[], amount,
+        token_program.key,
+        source.key,
+        destination.key,
+        authority.key,
+        &[],
+        amount,
     )?;
     let account_infos = [
         source.clone(), destination.clone(), authority.clone(), token_program.clone(),
@@ -134,31 +145,59 @@ fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) ->
     let quote_mint = Pubkey::new_from_array(pool_data[75..107].try_into().unwrap());
     drop(pool_data);
     let pool_signer_seeds: &[&[u8]] = &[
-        b"pool", &index_seed, creator.as_ref(), base_mint.as_ref(),
-        quote_mint.as_ref(), &bump,
+        b"pool",
+        &index_seed,
+        creator.as_ref(),
+        base_mint.as_ref(),
+        quote_mint.as_ref(),
+        &bump,
     ];
 
     let token_program = &accounts[9];
     if data[..8] == BUY_EXACT_QUOTE_IN_V2 {
-        token_transfer(&accounts[6], &accounts[8], &accounts[1], token_program, amount_in, None)?;
-        token_transfer(&accounts[7], &accounts[5], &accounts[0], token_program, amount_out, Some(pool_signer_seeds))
+        token_transfer(
+            &accounts[6],
+            &accounts[8],
+            &accounts[1],
+            token_program,
+            amount_in,
+            None,
+        )?;
+        token_transfer(
+            &accounts[7],
+            &accounts[5],
+            &accounts[0],
+            token_program,
+            amount_out,
+            Some(pool_signer_seeds),
+        )
     } else if data[..8] == SELL_V2 {
         LAST_PUMPSWAP_SELL_INPUT.store(amount_in, Ordering::SeqCst);
         if FAIL_SECOND_PUMPSWAP_CPI.swap(false, Ordering::SeqCst) {
             return Err(ProgramError::Custom(77));
         }
-        token_transfer(&accounts[5], &accounts[7], &accounts[1], token_program, amount_in, None)?;
-        token_transfer(&accounts[8], &accounts[6], &accounts[0], token_program, amount_out, Some(pool_signer_seeds))
+        token_transfer(
+            &accounts[5],
+            &accounts[7],
+            &accounts[1],
+            token_program,
+            amount_in,
+            None,
+        )?;
+        token_transfer(
+            &accounts[8],
+            &accounts[6],
+            &accounts[0],
+            token_program,
+            amount_out,
+            Some(pool_signer_seeds),
+        )
     } else {
         Err(ProgramError::InvalidInstructionData)
     }
 }
 
-fn mock_token_program(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
-    data: &[u8],
-) -> ProgramResult {
+fn mock_token_program(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     spl_token::processor::Processor::process(program_id, accounts, data)
 }
 
