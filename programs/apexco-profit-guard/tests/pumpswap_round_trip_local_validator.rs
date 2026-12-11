@@ -105,7 +105,10 @@ fn token_transfer(
         amount,
     )?;
     let account_infos = [
-        source.clone(), destination.clone(), authority.clone(), token_program.clone(),
+        source.clone(),
+        destination.clone(),
+        authority.clone(),
+        token_program.clone(),
     ];
     if let Some(seeds) = signer_seeds {
         invoke_signed(&instruction, &account_infos, &[seeds])
