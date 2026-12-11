@@ -5,7 +5,7 @@ on:
   pull_request:
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: isolation-${{ github.ref }}
   cancel-in-progress: true
@@ -23,27 +23,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Apply Rust formatting and lock dependency graph
-        run: |
-          cargo fmt --all
-          cargo generate-lockfile
-          if ! git diff --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add programs Cargo.lock
-            git commit -m "style: apply rustfmt and pin Cargo dependency graph"
-            if [[ -n "${GITHUB_HEAD_REF:-}" ]]; then
-            git push origin "HEAD:${GITHUB_HEAD_REF}"
-          else
-            git push
-          fi
-          fi
       - name: Verify Rust formatting
         run: cargo fmt --all -- --check
       - name: Run workspace tests
         run: |
-          cargo test --workspace
-          cargo test --workspace --features devnet
+          cargo test --workspace --locked
+          cargo test --workspace --features devnet --locked
       - name: Install Solana CLI 4.1.2
         run: |
           sh -c "$(curl -sSfL https://release.anza.xyz/v4.1.2/install)"
