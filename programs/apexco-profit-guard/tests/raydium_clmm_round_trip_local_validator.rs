@@ -1,7 +1,13 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, program::{invoke, invoke_signed},
-        program_error::ProgramError, program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
+        program::{invoke, invoke_signed},
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
+        system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -87,9 +93,19 @@ fn token_transfer<'info>(
     signer_seeds: Option<&[&[u8]]>,
 ) -> ProgramResult {
     let instruction = spl_token::instruction::transfer(
-        token_program.key, source.key, destination.key, authority.key, &[], amount,
+        token_program.key,
+        source.key,
+        destination.key,
+        authority.key,
+        &[],
+        amount,
     )?;
-    let account_infos = [source.clone(), destination.clone(), authority.clone(), token_program.clone()];
+    let account_infos = [
+        source.clone(),
+        destination.clone(),
+        authority.clone(),
+        token_program.clone(),
+    ];
     if let Some(seeds) = signer_seeds {
         invoke_signed(&instruction, &account_infos, &[seeds])
     } else {
@@ -120,12 +136,27 @@ fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
     let intermediate_mint = Pubkey::new_from_array(pool_data[105..137].try_into().unwrap());
     drop(pool_data);
     let pool_signer_seeds: &[&[u8]] = &[
-        b"pool", config.as_ref(), base_mint.as_ref(), intermediate_mint.as_ref(), &bump,
+        b"pool",
+        config.as_ref(),
+        base_mint.as_ref(),
+        intermediate_mint.as_ref(),
+        &bump,
     ];
     let token_program = &accounts[8];
-    token_transfer(&accounts[3], &accounts[5], &accounts[0], token_program, amount_in, None)?;
     token_transfer(
-        &accounts[6], &accounts[4], &accounts[2], token_program, amount_out,
+        &accounts[3],
+        &accounts[5],
+        &accounts[0],
+        token_program,
+        amount_in,
+        None,
+    )?;
+    token_transfer(
+        &accounts[6],
+        &accounts[4],
+        &accounts[2],
+        token_program,
+        amount_out,
         Some(pool_signer_seeds),
     )
 }
@@ -249,7 +280,11 @@ async fn setup_with_intermediate_balance(
         RAYDIUM_CLMM_PROGRAM_ID,
         processor!(mock_raydium_clmm),
     );
-    test.add_program("spl_token", spl_token::ID, processor!(spl_token::processor::Processor::process));
+    test.add_program(
+        "spl_token",
+        spl_token::ID,
+        processor!(spl_token::processor::Processor::process),
+    );
     test.add_account(TOKEN_2022_PROGRAM_ID, executable_account());
     test.add_account(MEMO_PROGRAM_ID, executable_account());
 
