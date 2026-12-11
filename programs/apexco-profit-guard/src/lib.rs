@@ -2136,6 +2136,8 @@ pub mod apexco_profit_guard {
         )?;
 
         ctx.accounts.intermediate_token_account.reload()?;
+        ctx.accounts.base_token_account.reload()?;
+        let base_after_first_leg = ctx.accounts.base_token_account.amount;
         let intermediate_received = ctx
             .accounts
             .intermediate_token_account
@@ -2174,11 +2176,14 @@ pub mod apexco_profit_guard {
             ctx.accounts.intermediate_token_account.amount == intermediate_before,
             GuardError::IntermediateFloorNotMet
         );
+        // `minimum_return` is the gross output floor for leg two. Compare it
+        // with the actual base-token balance delta produced by that leg, not
+        // with the net round-trip P&L measured against the pre-trade balance.
         let returned = ctx
             .accounts
             .base_token_account
             .amount
-            .checked_sub(base_before)
+            .checked_sub(base_after_first_leg)
             .ok_or_else(|| error!(GuardError::AmountOverflow))?;
         require!(returned >= minimum_return, GuardError::ProfitFloorNotMet);
         let required = required_balance_with_cost_budgets(
