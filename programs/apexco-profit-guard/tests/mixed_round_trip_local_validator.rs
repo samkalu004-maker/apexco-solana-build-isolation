@@ -198,7 +198,7 @@ fn read_token_mint(account: &AccountInfo) -> Result<Pubkey, ProgramError> {
     Ok(Pubkey::new_from_array(bytes))
 }
 
-fn mock_meteora(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+fn mock_meteora(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if FAIL_METEORA_CPI.swap(false, Ordering::SeqCst) {
         return Err(ProgramError::Custom(78));
     }
@@ -221,17 +221,20 @@ fn mock_meteora(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> 
         &accounts[10],
         amount_in,
     )?;
-    transfer_tokens(
+    let (_, lb_pair_bump) = Pubkey::find_program_address(&[b"mock_lb_pair"], program_id);
+    let bump_seed = [lb_pair_bump];
+    transfer_tokens_signed(
         &accounts[11],
         vault_out,
         &accounts[5],
-        &accounts[10],
+        &accounts[0],
         amount_out,
+        &[b"mock_lb_pair", &bump_seed],
     )
 }
 
 fn mock_orca(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    if data.len() != 34 || accounts.len() < 11 {
+    if data.len() != 42 || accounts.len() < 11 {
         return Err(ProgramError::InvalidInstructionData);
     }
     let sqrt_price_limit = u128::from_le_bytes(data[24..40].try_into().unwrap());
@@ -240,7 +243,7 @@ fn mock_orca(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Pro
     }
     let amount_in = u64::from_le_bytes(data[8..16].try_into().unwrap());
     let amount_out = u64::from_le_bytes(data[16..24].try_into().unwrap());
-    let a_to_b = data[33] == 1;
+    let a_to_b = data[41] == 1;
     let (user_in, vault_in, user_out, vault_out) = if a_to_b {
         (&accounts[3], &accounts[4], &accounts[5], &accounts[6])
     } else {
@@ -310,7 +313,7 @@ async fn setup(fault: FixtureFault) -> (ProgramTestContext, Fixtures) {
     let intermediate_mint = Pubkey::new_unique();
     let base_token = Pubkey::new_unique();
     let intermediate_token = Pubkey::new_unique();
-    let lb_pair = Pubkey::new_unique();
+    let (lb_pair, _) = Pubkey::find_program_address(&[b"mock_lb_pair"], &METEORA_DLMM_PROGRAM_ID);
     let canonical_reserve_x = Pubkey::find_program_address(
         &[lb_pair.as_ref(), WRAPPED_SOL_MINT.as_ref()],
         &METEORA_DLMM_PROGRAM_ID,
@@ -353,10 +356,10 @@ async fn setup(fault: FixtureFault) -> (ProgramTestContext, Fixtures) {
         intermediate_token,
         token_account(intermediate_mint, payer, 0),
     );
-    test.add_account(meteora_reserve_x, token_account(base_mint, payer, 10_000));
+    test.add_account(meteora_reserve_x, token_account(base_mint, lb_pair, 10_000));
     test.add_account(
         meteora_reserve_y,
-        token_account(intermediate_mint, payer, 10_000),
+        token_account(intermediate_mint, lb_pair, 10_000),
     );
     test.add_account(
         orca_vault_a,
@@ -615,8 +618,31 @@ async fn send_round_trip(
 
 #[tokio::test]
 async fn local_validator_executes_meteora_orca_round_trip_and_checks_net_profit() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup(FixtureFault::None).await;
+    let meteora_oracle = Pubkey::find_program_address(
+        &[b"oracle", fixtures.lb_pair.as_ref()],
+        &METEORA_DLMM_PROGRAM_ID,
+    )
+    .0;
+    let orca_oracle = Pubkey::find_program_address(
+        &[b"oracle", fixtures.orca_whirlpool.as_ref()],
+        &ORCA_WHIRLPOOL_PROGRAM_ID,
+    )
+    .0;
+    assert_ne!(meteora_oracle, orca_oracle);
+    let oracle_account = context
+        .banks_client
+        .get_account(meteora_oracle)
+        .await
+        .unwrap()
+        .expect("Meteora oracle fixture account must exist");
+    assert_eq!(oracle_account.data.len(), 128, "Meteora oracle fixture data length");
+    assert_eq!(
+        &oracle_account.data[..8],
+        &METEORA_ORACLE_DISCRIMINATOR,
+        "Meteora oracle fixture discriminator"
+    );
     send_round_trip(
         &mut context,
         &fixtures,
@@ -634,7 +660,7 @@ async fn local_validator_executes_meteora_orca_round_trip_and_checks_net_profit(
 
 #[tokio::test]
 async fn local_validator_executes_reverse_orca_meteora_order() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup(FixtureFault::None).await;
     send_round_trip(
         &mut context,
@@ -652,7 +678,7 @@ async fn local_validator_executes_reverse_orca_meteora_order() {
 }
 #[tokio::test]
 async fn local_validator_rolls_back_first_leg_when_second_meteora_cpi_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup(FixtureFault::None).await;
     assert!(send_round_trip(
         &mut context,
@@ -671,7 +697,7 @@ async fn local_validator_rolls_back_first_leg_when_second_meteora_cpi_fails() {
 
 #[tokio::test]
 async fn local_validator_rejects_noncanonical_meteora_reserve_pda() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup(FixtureFault::BadMeteoraReservePda).await;
     assert!(send_round_trip(
         &mut context,
@@ -686,7 +712,7 @@ async fn local_validator_rejects_noncanonical_meteora_reserve_pda() {
 
 #[tokio::test]
 async fn local_validator_rejects_noncanonical_orca_whirlpool_pda() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup(FixtureFault::BadOrcaWhirlpoolPda).await;
     assert!(send_round_trip(
         &mut context,
@@ -701,7 +727,7 @@ async fn local_validator_rejects_noncanonical_orca_whirlpool_pda() {
 
 #[tokio::test]
 async fn local_validator_rejects_wrong_orca_tick_array_pda() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup(FixtureFault::BadOrcaTickArrayAddress).await;
     assert!(send_round_trip(
         &mut context,
@@ -715,7 +741,7 @@ async fn local_validator_rejects_wrong_orca_tick_array_pda() {
 }
 #[tokio::test]
 async fn local_validator_rolls_back_first_leg_when_second_dex_cpi_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup(FixtureFault::None).await;
     assert!(send_round_trip(
         &mut context,
@@ -734,7 +760,7 @@ async fn local_validator_rolls_back_first_leg_when_second_dex_cpi_fails() {
 
 #[tokio::test]
 async fn local_validator_rejects_invalid_meteora_pool_and_bin_array_accounts() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut bad_pool_context, bad_pool) = setup(FixtureFault::BadPoolDiscriminator).await;
     assert!(send_round_trip(
         &mut bad_pool_context,

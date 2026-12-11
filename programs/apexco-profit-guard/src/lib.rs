@@ -164,8 +164,10 @@ fn validate_cpmm_pool<'info>(
 pub const ORCA_WHIRLPOOL_PROGRAM_ID: Pubkey =
     pubkey!("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
 pub const ORCA_WHIRLPOOL_DISCRIMINATOR: [u8; 8] = [63, 149, 209, 12, 225, 128, 99, 9];
-pub const ORCA_ORACLE_DISCRIMINATOR: [u8; 8] = [139, 194, 131, 179, 140, 179, 229, 244];
-pub const ORCA_ORACLE_LEN: usize = 254;
+// Orca Oracle layout verified against orca-so/whirlpools state/oracle.rs.
+// 8-byte discriminator + Whirlpool pubkey + timestamp + adaptive constants/variables + reserved.
+pub const ORCA_ORACLE_DISCRIMINATOR: [u8; 8] = [0x8b, 0xc2, 0x83, 0xb3, 0x8c, 0xb3, 0xe5, 0xf4];
+pub const ORCA_ORACLE_LEN: usize = 8 + 32 + 8 + 34 + 44 + 128;
 pub const ORCA_TICK_ARRAY_DISCRIMINATOR: [u8; 8] = [69, 97, 189, 190, 110, 7, 66, 187];
 // Legacy fixed TickArray: discriminator + start index + 88 * 113-byte ticks + Whirlpool pubkey.
 // DynamicTickArray uses a different discriminator and is intentionally unsupported here.
@@ -477,12 +479,14 @@ fn validate_meteora_pool(
     input_mint: &Pubkey,
     output_mint: &Pubkey,
 ) -> Result<i32> {
+    msg!("meteora-check: pool owner");
     require_keys_eq!(
         *pool.owner,
         METEORA_DLMM_PROGRAM_ID,
         GuardError::InvalidMeteoraAccount
     );
     let data = pool.try_borrow_data()?;
+    msg!("meteora-check: pool header");
     require!(data.len() >= 904, GuardError::InvalidMeteoraAccount);
     require!(
         data.get(0..8) == Some(&METEORA_LB_PAIR_DISCRIMINATOR),
@@ -499,6 +503,7 @@ fn validate_meteora_pool(
         data[880] == 0 && data[881] == 0,
         GuardError::MeteoraToken2022Unsupported
     );
+    msg!("meteora-check: mint links");
     require_keys_eq!(
         read_pubkey(&data, 88)?,
         *token_x_mint,
@@ -509,6 +514,7 @@ fn validate_meteora_pool(
         *token_y_mint,
         GuardError::InvalidMeteoraAccount
     );
+    msg!("meteora-check: reserve links");
     require_keys_eq!(
         read_pubkey(&data, 152)?,
         reserve_x.key(),
@@ -519,6 +525,7 @@ fn validate_meteora_pool(
         reserve_y.key(),
         GuardError::InvalidMeteoraAccount
     );
+    msg!("meteora-check: reserve PDAs");
     let expected_reserve_x = Pubkey::find_program_address(
         &[pool.key().as_ref(), token_x_mint.as_ref()],
         &METEORA_DLMM_PROGRAM_ID,
@@ -539,25 +546,30 @@ fn validate_meteora_pool(
         expected_reserve_y,
         GuardError::InvalidMeteoraAccount
     );
+    msg!("meteora-check: oracle link");
     require_keys_eq!(
         read_pubkey(&data, 552)?,
         oracle.key(),
         GuardError::InvalidMeteoraAccount
     );
+    msg!("meteora-check: route mints");
     require!(
         (input_mint == token_x_mint && output_mint == token_y_mint)
             || (input_mint == token_y_mint && output_mint == token_x_mint),
         GuardError::InvalidMeteoraAccount
     );
+    msg!("meteora-check: oracle PDA");
     let expected =
         Pubkey::find_program_address(&[b"oracle", pool.key().as_ref()], &METEORA_DLMM_PROGRAM_ID).0;
     require_keys_eq!(oracle.key(), expected, GuardError::InvalidMeteoraAccount);
+    msg!("meteora-check: oracle owner");
     require_keys_eq!(
         *oracle.owner,
         METEORA_DLMM_PROGRAM_ID,
         GuardError::InvalidMeteoraAccount
     );
     let oracle_data = oracle.try_borrow_data()?;
+    msg!("meteora-check: oracle data len={} discriminator={:?} expected={:?}", oracle_data.len(), oracle_data.get(0..8), METEORA_ORACLE_DISCRIMINATOR);
     require!(
         oracle_data.len() >= 32 && oracle_data.get(0..8) == Some(&METEORA_ORACLE_DISCRIMINATOR),
         GuardError::InvalidMeteoraAccount
@@ -3706,7 +3718,10 @@ mod meteora_bin_array_direction_tests {
 
 #[cfg(test)]
 mod orca_fixed_tick_array_layout_tests {
-    use super::{ORCA_TICK_ARRAY_LEN, ORCA_TICK_ARRAY_WHIRLPOOL_OFFSET};
+    use super::{
+        clmm_remaining_group_bounds, raydium_clmm_swap_v2_data, CLMM_SWAP_V2_DISCRIMINATOR,
+        ORCA_TICK_ARRAY_LEN, ORCA_TICK_ARRAY_WHIRLPOOL_OFFSET,
+    };
 
     #[test]
     fn fixed_tick_array_size_and_pool_offset_match_upstream_layout() {

@@ -13,7 +13,7 @@ apexco_profit_guard = "Fg6PaFpoGXkYsidMpWxTWqkZQ5f8m2Z3u7b7wV4hQk9"
 apexco_profit_guard = "Fg6PaFpoGXkYsidMpWxTWqkZQ5f8m2Z3u7b7wV4hQk9"
 
 [provider]
-cluster = "localnet"
+cluster = "devnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
