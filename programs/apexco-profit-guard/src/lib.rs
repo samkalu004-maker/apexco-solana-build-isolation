@@ -1657,6 +1657,12 @@ pub mod apexco_profit_guard {
         invoke(&leg_one, &leg_one_infos)?;
 
         ctx.accounts.intermediate_token_account.reload()?;
+        anchor_lang::solana_program::msg!(
+            "APEXCO_PUMPSWAP_DIAG GUARD intermediate_before={} intermediate_after={} minimum={}",
+            intermediate_before,
+            ctx.accounts.intermediate_token_account.amount,
+            minimum_intermediate_out
+        );
         let intermediate_received = ctx
             .accounts
             .intermediate_token_account

@@ -98,6 +98,16 @@ fn raw_transfer(source: &AccountInfo, destination: &AccountInfo, amount: u64) ->
     Ok(())
 }
 
+fn raw_amount(account: &AccountInfo) -> Result<u64, ProgramError> {
+    let data = account.try_borrow_data()?;
+    let bytes: [u8; 8] = data
+        .get(64..72)
+        .ok_or(ProgramError::InvalidAccountData)?
+        .try_into()
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    Ok(u64::from_le_bytes(bytes))
+}
+
 fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if data.len() != 24 || accounts.len() < 17 {
         return Err(ProgramError::InvalidInstructionData);
@@ -106,18 +116,49 @@ fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) ->
     const SELL_V2: [u8; 8] = [93, 246, 130, 60, 231, 233, 64, 178];
     let amount_in = u64::from_le_bytes(data[8..16].try_into().unwrap());
     let amount_out = u64::from_le_bytes(data[16..24].try_into().unwrap());
+    anchor_lang::solana_program::msg!(
+        "APEXCO_PUMPSWAP_DIAG accounts={} discriminator={:?} amount_in={} amount_out={} user_base={} user_quote={} pool_base={} pool_quote={}",
+        accounts.len(),
+        &data[..8],
+        amount_in,
+        amount_out,
+        accounts[5].key,
+        accounts[6].key,
+        accounts[7].key,
+        accounts[8].key
+    );
     if data[..8] == BUY_EXACT_QUOTE_IN_V2 {
+        let base_before = raw_amount(&accounts[5])?;
+        let quote_before = raw_amount(&accounts[6])?;
         // PumpSwap buy: WSOL user input -> pool quote vault; pool base -> user token.
         raw_transfer(&accounts[6], &accounts[8], amount_in)?;
-        raw_transfer(&accounts[7], &accounts[5], amount_out)
+        raw_transfer(&accounts[7], &accounts[5], amount_out)?;
+        anchor_lang::solana_program::msg!(
+            "APEXCO_PUMPSWAP_DIAG BUY base_before={} base_after={} quote_before={} quote_after={}",
+            base_before,
+            raw_amount(&accounts[5])?,
+            quote_before,
+            raw_amount(&accounts[6])?
+        );
+        Ok(())
     } else if data[..8] == SELL_V2 {
         LAST_PUMPSWAP_SELL_INPUT.store(amount_in, Ordering::SeqCst);
         if FAIL_SECOND_PUMPSWAP_CPI.swap(false, Ordering::SeqCst) {
             return Err(ProgramError::Custom(77));
         }
+        let base_before = raw_amount(&accounts[5])?;
+        let quote_before = raw_amount(&accounts[6])?;
         // PumpSwap sell: intermediate user input -> pool base; pool quote -> WSOL user.
         raw_transfer(&accounts[5], &accounts[7], amount_in)?;
-        raw_transfer(&accounts[8], &accounts[6], amount_out)
+        raw_transfer(&accounts[8], &accounts[6], amount_out)?;
+        anchor_lang::solana_program::msg!(
+            "APEXCO_PUMPSWAP_DIAG SELL base_before={} base_after={} quote_before={} quote_after={}",
+            base_before,
+            raw_amount(&accounts[5])?,
+            quote_before,
+            raw_amount(&accounts[6])?
+        );
+        Ok(())
     } else {
         Err(ProgramError::InvalidInstructionData)
     }
@@ -419,7 +460,7 @@ async fn send_round_trip(
 
 #[tokio::test]
 async fn local_validator_executes_pumpswap_round_trip_with_balance_delta_guard() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     send_round_trip(&mut context, &fixtures, false)
         .await
@@ -433,7 +474,7 @@ async fn local_validator_executes_pumpswap_round_trip_with_balance_delta_guard()
 
 #[tokio::test]
 async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing_tokens() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup_with_intermediate_balance(55).await;
     send_round_trip(&mut context, &fixtures, false)
         .await
@@ -448,7 +489,7 @@ async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing
 
 #[tokio::test]
 async fn local_validator_rolls_back_pumpswap_buy_when_second_sell_cpi_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     assert!(send_round_trip(&mut context, &fixtures, true)
         .await
@@ -462,7 +503,7 @@ async fn local_validator_rolls_back_pumpswap_buy_when_second_sell_cpi_fails() {
 
 #[tokio::test]
 async fn local_validator_rolls_back_both_pumpswap_legs_when_net_profit_floor_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Args are Borsh-encoded after the 8-byte Anchor discriminator:
@@ -501,7 +542,7 @@ async fn submit_custom_instruction(
 
 #[tokio::test]
 async fn local_validator_reverts_buy_when_second_pool_has_insufficient_quote_liquidity() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // Pool B's quote vault cannot fund the second-leg WSOL output.
     let (mut context, fixtures) = setup_with_pool_b_quote_reserve(0).await;
     assert!(send_round_trip(&mut context, &fixtures, false)
@@ -516,7 +557,7 @@ async fn local_validator_reverts_buy_when_second_pool_has_insufficient_quote_liq
 
 #[tokio::test]
 async fn local_validator_rejects_pool_a_vault_from_another_pool() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Account order: payer, user accounts, shared config, then pool A state/base/quote vault.
@@ -533,7 +574,7 @@ async fn local_validator_rejects_pool_a_vault_from_another_pool() {
 
 #[tokio::test]
 async fn local_validator_rejects_wrong_intermediate_mint() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Intermediate mint is account index 4; substituting WSOL violates the distinct-mint guard.
@@ -550,7 +591,7 @@ async fn local_validator_rejects_wrong_intermediate_mint() {
 
 #[tokio::test]
 async fn local_validator_rejects_forged_global_config_account() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // GlobalConfig is a PDA owned by PumpSwap; an arbitrary account must not pass.
@@ -567,7 +608,7 @@ async fn local_validator_rejects_forged_global_config_account() {
 
 #[tokio::test]
 async fn local_validator_reverts_when_first_leg_has_insufficient_user_liquidity() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // The WSOL user account holds 1,000 units; request more than that.
