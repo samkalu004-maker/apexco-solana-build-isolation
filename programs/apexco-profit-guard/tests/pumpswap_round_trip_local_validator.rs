@@ -1,9 +1,16 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, program_error::ProgramError,
-        program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
+        msg,
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
+        system_program,
     },
-    InstructionData, ToAccountMetas,
+    InstructionData,
+    ToAccountMetas,
 };
 use solana_program_test::{processor, ProgramTest, ProgramTestContext};
 use solana_sdk::{
@@ -17,9 +24,14 @@ use std::sync::{
 };
 
 use apexco_profit_guard::{
-    ASSOCIATED_TOKEN_PROGRAM_ID, PUMP_FEES_CONFIG_DISCRIMINATOR, PUMP_FEES_PROGRAM_ID,
-    PUMP_SWAP_BUY_EXACT_QUOTE_IN_V2_DISCRIMINATOR, PUMP_SWAP_GLOBAL_CONFIG_DISCRIMINATOR,
-    PUMP_SWAP_POOL_DISCRIMINATOR, PUMP_SWAP_PROGRAM_ID, PUMP_SWAP_SELL_V2_DISCRIMINATOR,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+    PUMP_FEES_CONFIG_DISCRIMINATOR,
+    PUMP_FEES_PROGRAM_ID,
+    PUMP_SWAP_BUY_EXACT_QUOTE_IN_V2_DISCRIMINATOR,
+    PUMP_SWAP_GLOBAL_CONFIG_DISCRIMINATOR,
+    PUMP_SWAP_POOL_DISCRIMINATOR,
+    PUMP_SWAP_PROGRAM_ID,
+    PUMP_SWAP_SELL_V2_DISCRIMINATOR,
     WRAPPED_SOL_MINT,
 };
 
@@ -37,9 +49,9 @@ fn pumpswap_v2_discriminators_match_the_pinned_upstream_idl() {
 
 static FAIL_SECOND_PUMPSWAP_CPI: AtomicBool = AtomicBool::new(false);
 static LAST_PUMPSWAP_SELL_INPUT: AtomicU64 = AtomicU64::new(0);
-static LOCAL_VALIDATOR_TEST_LOCK: Mutex<()> = Mutex::new(());
+static LOCAL_VALIDATOR_TEST_LOCK: Mutex = Mutex::new(());
 
-fn raw_account(owner: Pubkey, data: Vec<u8>) -> SolanaAccount {
+fn raw_account(owner: Pubkey, data: Vec) -> SolanaAccount {
     SolanaAccount {
         lamports: 1_000_000_000,
         data,
@@ -99,17 +111,42 @@ fn raw_transfer(source: &AccountInfo, destination: &AccountInfo, amount: u64) ->
 }
 
 fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    if data.len() != 24 || accounts.len() < 17 {
+    if data.len() != 24 || accounts.len() > 17 {
         return Err(ProgramError::InvalidInstructionData);
     }
     const BUY_EXACT_QUOTE_IN_V2: [u8; 8] = [194, 171, 28, 70, 104, 77, 91, 47];
     const SELL_V2: [u8; 8] = [93, 246, 130, 60, 231, 233, 64, 178];
     let amount_in = u64::from_le_bytes(data[8..16].try_into().unwrap());
     let amount_out = u64::from_le_bytes(data[16..24].try_into().unwrap());
+
+    msg!("[mock_pumpswap DIAG] data.len = {}", data.len());
+    msg!("[mock_pumpswap DIAG] discriminator = {:02x?}", &data[..8]);
+    msg!("[mock_pumpswap DIAG] amount_in = {}", amount_in);
+    msg!("[mock_pumpswap DIAG] amount_out = {}", amount_out);
+    msg!("[mock_pumpswap DIAG] accounts[5].key = {}", accounts[5].key);
+    msg!("[mock_pumpswap DIAG] accounts[6].key = {}", accounts[6].key);
+    msg!("[mock_pumpswap DIAG] accounts[7].key = {}", accounts[7].key);
+    msg!("[mock_pumpswap DIAG] accounts[8].key = {}", accounts[8].key);
+
     if data[..8] == BUY_EXACT_QUOTE_IN_V2 {
+        msg!(
+            "[mock_pumpswap BUY] BEFORE: acct[5]={} acct[6]={} acct[7]={} acct[8]={}",
+            u64::from_le_bytes(accounts[5].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+            u64::from_le_bytes(accounts[6].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+            u64::from_le_bytes(accounts[7].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+            u64::from_le_bytes(accounts[8].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+        );
         // PumpSwap buy: WSOL user input -> pool quote vault; pool base -> user token.
         raw_transfer(&accounts[6], &accounts[8], amount_in)?;
-        raw_transfer(&accounts[7], &accounts[5], amount_out)
+        raw_transfer(&accounts[7], &accounts[5], amount_out)?;
+        msg!(
+            "[mock_pumpswap BUY] AFTER: acct[5]={} acct[6]={} acct[7]={} acct[8]={}",
+            u64::from_le_bytes(accounts[5].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+            u64::from_le_bytes(accounts[6].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+            u64::from_le_bytes(accounts[7].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+            u64::from_le_bytes(accounts[8].try_borrow_data().unwrap()[64..72].try_into().unwrap()),
+        );
+        Ok(())
     } else if data[..8] == SELL_V2 {
         LAST_PUMPSWAP_SELL_INPUT.store(amount_in, Ordering::SeqCst);
         if FAIL_SECOND_PUMPSWAP_CPI.swap(false, Ordering::SeqCst) {
@@ -131,13 +168,12 @@ fn mock_token_program(
     Ok(())
 }
 
-fn anchor_entrypoint_for_program_test<'a, 'b, 'c, 'd>(
-    program_id: &'a Pubkey,
-    accounts: &'b [AccountInfo<'c>],
+fn anchor_entrypoint_for_program_test program_id: &'a Pubkey,
+    accounts: &'b [AccountInfo],
     data: &'d [u8],
 ) -> ProgramResult {
     let program_id: &'static Pubkey = unsafe { std::mem::transmute(program_id) };
-    let accounts: &'static [AccountInfo<'static>] = unsafe { std::mem::transmute(accounts) };
+    let accounts: &'static [AccountInfo] = unsafe { std::mem::transmute(accounts) };
     let data: &'static [u8] = unsafe { std::mem::transmute(data) };
     apexco_profit_guard::entry(program_id, accounts, data)
 }
@@ -400,7 +436,7 @@ async fn send_round_trip(
     context: &mut ProgramTestContext,
     fixtures: &Fixtures,
     fail_second: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result, Box))> {
     FAIL_SECOND_PUMPSWAP_CPI.store(fail_second, Ordering::SeqCst);
     LAST_PUMPSWAP_SELL_INPUT.store(0, Ordering::SeqCst);
     let ix = round_trip_instruction(fixtures);
@@ -487,7 +523,7 @@ async fn submit_custom_instruction(
     context: &mut ProgramTestContext,
     fixtures: &Fixtures,
     ix: anchor_lang::solana_program::instruction::Instruction,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result, Box))> {
     let blockhash = context.banks_client.get_latest_blockhash().await.unwrap();
     let tx = Transaction::new_signed_with_payer(
         &[ix],
@@ -495,7 +531,7 @@ async fn submit_custom_instruction(
         &[&context.payer, &fixtures.authority],
         blockhash,
     );
-    context.banks_client.process_transaction(tx).await?;
+    context.banks_client.process_transaction(tx)?;
     Ok(())
 }
 
