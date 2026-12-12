@@ -78,11 +78,7 @@ fn write_key(data: &mut [u8], offset: usize, key: Pubkey) {
     data[offset..offset + 32].copy_from_slice(key.as_ref());
 }
 
-fn mock_token_program(
-    program_id: &Pubkey,
-    accounts: &[AccountInfo],
-    data: &[u8],
-) -> ProgramResult {
+fn mock_token_program(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if program_id != &spl_token::ID || accounts.len() < 3 || data.len() != 9 || data[0] != 3 {
         return Err(ProgramError::InvalidInstructionData);
     }
@@ -105,8 +101,12 @@ fn mock_token_program(
     let destination_amount = u64::from_le_bytes(destination_data[64..72].try_into().unwrap());
     drop(source_data);
     drop(destination_data);
-    let next_source = source_amount.checked_sub(amount).ok_or(ProgramError::InsufficientFunds)?;
-    let next_destination = destination_amount.checked_add(amount).ok_or(ProgramError::InvalidArgument)?;
+    let next_source = source_amount
+        .checked_sub(amount)
+        .ok_or(ProgramError::InsufficientFunds)?;
+    let next_destination = destination_amount
+        .checked_add(amount)
+        .ok_or(ProgramError::InvalidArgument)?;
     source.try_borrow_mut_data()?[64..72].copy_from_slice(&next_source.to_le_bytes());
     destination.try_borrow_mut_data()?[64..72].copy_from_slice(&next_destination.to_le_bytes());
     Ok(())
