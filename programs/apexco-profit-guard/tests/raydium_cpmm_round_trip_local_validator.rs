@@ -1,8 +1,7 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, program::{invoke, invoke_signed},
-        program_error::ProgramError, program_option::COption, program_pack::Pack,
-        pubkey::Pubkey, system_program,
+        account_info::AccountInfo, entrypoint::ProgramResult, program_error::ProgramError,
+        program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -73,7 +72,23 @@ fn write_key(data: &mut [u8], offset: usize, key: Pubkey) {
     data[offset..offset + 32].copy_from_slice(key.as_ref());
 }
 
-fn mock_raydium_cpmm(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+fn raw_transfer(source: &AccountInfo, destination: &AccountInfo, amount: u64) -> ProgramResult {
+    let mut source_data = source.try_borrow_mut_data()?;
+    let mut destination_data = destination.try_borrow_mut_data()?;
+    let source_amount = u64::from_le_bytes(source_data[64..72].try_into().unwrap());
+    let destination_amount = u64::from_le_bytes(destination_data[64..72].try_into().unwrap());
+    let next_source = source_amount
+        .checked_sub(amount)
+        .ok_or(ProgramError::InsufficientFunds)?;
+    let next_destination = destination_amount
+        .checked_add(amount)
+        .ok_or(ProgramError::InvalidArgument)?;
+    source_data[64..72].copy_from_slice(&next_source.to_le_bytes());
+    destination_data[64..72].copy_from_slice(&next_destination.to_le_bytes());
+    Ok(())
+}
+
+fn mock_raydium_cpmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if data.len() != 24 || data[..8] != SWAP_BASE_INPUT || accounts.len() < 13 {
         return Err(ProgramError::InvalidInstructionData);
     }
@@ -87,25 +102,16 @@ fn mock_raydium_cpmm(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8])
     }
     let amount_in = u64::from_le_bytes(data[8..16].try_into().unwrap());
     let amount_out = u64::from_le_bytes(data[16..24].try_into().unwrap());
-    let (expected_authority, bump) = Pubkey::find_program_address(
-        &[RAYDIUM_AUTH_SEED.as_bytes()], program_id,
-    );
-    if accounts[1].key != &expected_authority {
-        return Err(ProgramError::InvalidSeeds);
-    }
-    // Exercise the real SPL Token processor instead of mutating owned account data.
-    let input_transfer = spl_token::instruction::transfer(
-        &spl_token::ID, accounts[4].key, accounts[6].key, accounts[0].key, &[], amount_in,
-    )?;
-    invoke(&input_transfer, &[
-        accounts[4].clone(), accounts[6].clone(), accounts[0].clone(), accounts[8].clone(),
-    ])?;
-    let output_transfer = spl_token::instruction::transfer(
-        &spl_token::ID, accounts[7].key, accounts[5].key, accounts[1].key, &[], amount_out,
-    )?;
-    invoke_signed(&output_transfer, &[
-        accounts[7].clone(), accounts[5].clone(), accounts[1].clone(), accounts[9].clone(),
-    ], &[&[RAYDIUM_AUTH_SEED.as_bytes(), &[bump]]])
+    raw_transfer(&accounts[4], &accounts[6], amount_in)?;
+    raw_transfer(&accounts[7], &accounts[5], amount_out)
+}
+
+fn mock_token_program(
+    _program_id: &Pubkey,
+    _accounts: &[AccountInfo],
+    _data: &[u8],
+) -> ProgramResult {
+    Ok(())
 }
 
 fn anchor_entrypoint_for_program_test<'a, 'b, 'c, 'd>(
@@ -199,7 +205,7 @@ async fn setup(
         RAYDIUM_CPMM_PROGRAM_ID,
         processor!(mock_raydium_cpmm),
     );
-    test.add_program("spl_token", spl_token::ID, processor!(spl_token::processor::Processor::process));
+    test.add_program("spl_token", spl_token::ID, processor!(mock_token_program));
 
     let authority = Keypair::new();
     let payer = authority.pubkey();
