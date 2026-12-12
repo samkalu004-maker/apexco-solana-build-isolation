@@ -78,6 +78,40 @@ fn write_key(data: &mut [u8], offset: usize, key: Pubkey) {
     data[offset..offset + 32].copy_from_slice(key.as_ref());
 }
 
+fn mock_token_program(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    data: &[u8],
+) -> ProgramResult {
+    if program_id != &spl_token::ID || accounts.len() < 3 || data.len() != 9 || data[0] != 3 {
+        return Err(ProgramError::InvalidInstructionData);
+    }
+    let source = &accounts[0];
+    let destination = &accounts[1];
+    let authority = &accounts[2];
+    if source.owner != program_id || destination.owner != program_id || !authority.is_signer {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let source_data = source.try_borrow_data()?;
+    let destination_data = destination.try_borrow_data()?;
+    if source_data.len() < 72
+        || destination_data.len() < 72
+        || source_data[32..64] != authority.key.to_bytes()
+    {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let amount = u64::from_le_bytes(data[1..9].try_into().unwrap());
+    let source_amount = u64::from_le_bytes(source_data[64..72].try_into().unwrap());
+    let destination_amount = u64::from_le_bytes(destination_data[64..72].try_into().unwrap());
+    drop(source_data);
+    drop(destination_data);
+    let next_source = source_amount.checked_sub(amount).ok_or(ProgramError::InsufficientFunds)?;
+    let next_destination = destination_amount.checked_add(amount).ok_or(ProgramError::InvalidArgument)?;
+    source.try_borrow_mut_data()?[64..72].copy_from_slice(&next_source.to_le_bytes());
+    destination.try_borrow_mut_data()?[64..72].copy_from_slice(&next_destination.to_le_bytes());
+    Ok(())
+}
+
 fn mock_raydium_cpmm(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if data.len() != 24 || data[..8] != SWAP_BASE_INPUT || accounts.len() < 13 {
         return Err(ProgramError::InvalidInstructionData);
@@ -226,11 +260,7 @@ async fn setup(
         RAYDIUM_CPMM_PROGRAM_ID,
         processor!(mock_raydium_cpmm),
     );
-    test.add_program(
-        "spl_token",
-        spl_token::ID,
-        processor!(spl_token::processor::Processor::process),
-    );
+    test.add_program("spl_token", spl_token::ID, processor!(mock_token_program));
 
     let authority = Keypair::new();
     let payer = authority.pubkey();
