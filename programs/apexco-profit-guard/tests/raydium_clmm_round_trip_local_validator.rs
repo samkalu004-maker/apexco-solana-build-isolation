@@ -1,7 +1,13 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, program_error::ProgramError,
-        program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
+        program::{invoke, invoke_signed},
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
+        system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -78,25 +84,33 @@ fn write_key(data: &mut [u8], offset: usize, key: Pubkey) {
     data[offset..offset + 32].copy_from_slice(key.as_ref());
 }
 
-fn raw_swap_transfer(
-    source: &AccountInfo,
-    destination: &AccountInfo,
-    amount_in: u64,
-    amount_out: u64,
+fn token_transfer<'info>(
+    source: &AccountInfo<'info>,
+    destination: &AccountInfo<'info>,
+    authority: &AccountInfo<'info>,
+    token_program: &AccountInfo<'info>,
+    amount: u64,
+    signer_seeds: Option<&[&[u8]]>,
 ) -> ProgramResult {
-    let mut source_data = source.try_borrow_mut_data()?;
-    let mut destination_data = destination.try_borrow_mut_data()?;
-    let source_amount = u64::from_le_bytes(source_data[64..72].try_into().unwrap());
-    let destination_amount = u64::from_le_bytes(destination_data[64..72].try_into().unwrap());
-    let next_source = source_amount
-        .checked_sub(amount_in)
-        .ok_or(ProgramError::InsufficientFunds)?;
-    let next_destination = destination_amount
-        .checked_add(amount_out)
-        .ok_or(ProgramError::InvalidArgument)?;
-    source_data[64..72].copy_from_slice(&next_source.to_le_bytes());
-    destination_data[64..72].copy_from_slice(&next_destination.to_le_bytes());
-    Ok(())
+    let instruction = spl_token::instruction::transfer(
+        token_program.key,
+        source.key,
+        destination.key,
+        authority.key,
+        &[],
+        amount,
+    )?;
+    let account_infos = [
+        source.clone(),
+        destination.clone(),
+        authority.clone(),
+        token_program.clone(),
+    ];
+    if let Some(seeds) = signer_seeds {
+        invoke_signed(&instruction, &account_infos, &[seeds])
+    } else {
+        invoke(&instruction, &account_infos)
+    }
 }
 
 fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
@@ -112,15 +126,39 @@ fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
     if call_index == 1 {
         LAST_CLMM_SELL_INPUT.store(amount_in, Ordering::SeqCst);
     }
-    raw_swap_transfer(&accounts[3], &accounts[4], amount_in, amount_out)
-}
-
-fn mock_token_program(
-    _program_id: &Pubkey,
-    _accounts: &[AccountInfo],
-    _data: &[u8],
-) -> ProgramResult {
-    Ok(())
+    let pool_data = accounts[2].try_borrow_data()?;
+    if pool_data.len() < 137 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let bump = [pool_data[8]];
+    let config = Pubkey::new_from_array(pool_data[9..41].try_into().unwrap());
+    let base_mint = Pubkey::new_from_array(pool_data[73..105].try_into().unwrap());
+    let intermediate_mint = Pubkey::new_from_array(pool_data[105..137].try_into().unwrap());
+    drop(pool_data);
+    let pool_signer_seeds: &[&[u8]] = &[
+        b"pool",
+        config.as_ref(),
+        base_mint.as_ref(),
+        intermediate_mint.as_ref(),
+        &bump,
+    ];
+    let token_program = &accounts[8];
+    token_transfer(
+        &accounts[3],
+        &accounts[5],
+        &accounts[0],
+        token_program,
+        amount_in,
+        None,
+    )?;
+    token_transfer(
+        &accounts[6],
+        &accounts[4],
+        &accounts[2],
+        token_program,
+        amount_out,
+        Some(pool_signer_seeds),
+    )
 }
 
 fn anchor_entrypoint_for_program_test<'a, 'b, 'c, 'd>(
@@ -242,7 +280,11 @@ async fn setup_with_intermediate_balance(
         RAYDIUM_CLMM_PROGRAM_ID,
         processor!(mock_raydium_clmm),
     );
-    test.add_program("spl_token", spl_token::ID, processor!(mock_token_program));
+    test.add_program(
+        "spl_token",
+        spl_token::ID,
+        processor!(spl_token::processor::Processor::process),
+    );
     test.add_account(TOKEN_2022_PROGRAM_ID, executable_account());
     test.add_account(MEMO_PROGRAM_ID, executable_account());
 

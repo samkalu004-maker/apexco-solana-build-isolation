@@ -1834,6 +1834,13 @@ pub mod apexco_profit_guard {
         invoke(&leg_one, &leg_one_infos)?;
 
         ctx.accounts.intermediate_token_account.reload()?;
+        anchor_lang::solana_program::msg!(
+            "APEXCO_PUMPSWAP_DIAG GUARD account={} intermediate_before={} intermediate_after={} minimum={}",
+            ctx.accounts.intermediate_token_account.key(),
+            intermediate_before,
+            ctx.accounts.intermediate_token_account.amount,
+            minimum_intermediate_out
+        );
         let intermediate_received = ctx
             .accounts
             .intermediate_token_account
@@ -2129,6 +2136,8 @@ pub mod apexco_profit_guard {
         )?;
 
         ctx.accounts.intermediate_token_account.reload()?;
+        ctx.accounts.base_token_account.reload()?;
+        let base_after_first_leg = ctx.accounts.base_token_account.amount;
         let intermediate_received = ctx
             .accounts
             .intermediate_token_account
@@ -2167,11 +2176,14 @@ pub mod apexco_profit_guard {
             ctx.accounts.intermediate_token_account.amount == intermediate_before,
             GuardError::IntermediateFloorNotMet
         );
+        // `minimum_return` is the gross output floor for leg two. Compare it
+        // with the actual base-token balance delta produced by that leg, not
+        // with the net round-trip P&L measured against the pre-trade balance.
         let returned = ctx
             .accounts
             .base_token_account
             .amount
-            .checked_sub(base_before)
+            .checked_sub(base_after_first_leg)
             .ok_or_else(|| error!(GuardError::AmountOverflow))?;
         require!(returned >= minimum_return, GuardError::ProfitFloorNotMet);
         let required = required_balance_with_cost_budgets(
@@ -2948,11 +2960,14 @@ pub struct GuardedRaydiumClmmRoundTrip<'info> {
     #[account(constraint = intermediate_mint.key() != WRAPPED_SOL_MINT @ GuardError::SameTokenMint)]
     pub intermediate_mint: Account<'info, Mint>,
 
+    /// CHECK: Raw Raydium CLMM state; owner is constrained to the CLMM program above, and the adapter must validate its discriminator, PDA, mints, vault links, config, and observation before CPI.
     /// Pool A: WSOL -> intermediate. The pool's stored mint order determines CPI direction.
     #[account(mut, owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_a_state: UncheckedAccount<'info>,
+    /// CHECK: Raw Raydium CLMM config; owner is constrained above and the adapter must verify it matches the pool state's stored config.
     #[account(owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_a_amm_config: UncheckedAccount<'info>,
+    /// CHECK: Raw Raydium CLMM observation; owner is constrained above and the adapter must verify the pool-state observation link before CPI.
     #[account(mut, owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_a_observation_state: UncheckedAccount<'info>,
     #[account(mut, token::mint = base_mint, token::authority = pool_a_state)]
@@ -2960,11 +2975,14 @@ pub struct GuardedRaydiumClmmRoundTrip<'info> {
     #[account(mut, token::mint = intermediate_mint, token::authority = pool_a_state)]
     pub pool_a_intermediate_vault: Account<'info, TokenAccount>,
 
+    /// CHECK: Raw Raydium CLMM state; owner is constrained to the CLMM program above, and the adapter must validate its discriminator, PDA, mints, vault links, config, and observation before CPI.
     /// Pool B: intermediate -> WSOL.
     #[account(mut, owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_b_state: UncheckedAccount<'info>,
+    /// CHECK: Raw Raydium CLMM config; owner is constrained above and the adapter must verify it matches the pool state's stored config.
     #[account(owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_b_amm_config: UncheckedAccount<'info>,
+    /// CHECK: Raw Raydium CLMM observation; owner is constrained above and the adapter must verify the pool-state observation link before CPI.
     #[account(mut, owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_b_observation_state: UncheckedAccount<'info>,
     #[account(mut, token::mint = base_mint, token::authority = pool_b_state)]
