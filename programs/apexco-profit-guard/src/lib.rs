@@ -2960,8 +2960,8 @@ pub struct GuardedRaydiumClmmRoundTrip<'info> {
     #[account(constraint = intermediate_mint.key() != WRAPPED_SOL_MINT @ GuardError::SameTokenMint)]
     pub intermediate_mint: Account<'info, Mint>,
 
-    /// Pool A: WSOL -> intermediate. The pool's stored mint order determines CPI direction.
     /// CHECK: Raw Raydium CLMM state; owner is constrained to the CLMM program above, and the adapter must validate its discriminator, PDA, mints, vault links, config, and observation before CPI.
+    /// Pool A: WSOL -> intermediate. The pool's stored mint order determines CPI direction.
     #[account(mut, owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_a_state: UncheckedAccount<'info>,
     /// CHECK: Raw Raydium CLMM config; owner is constrained above and the adapter must verify it matches the pool state's stored config.
@@ -2975,8 +2975,8 @@ pub struct GuardedRaydiumClmmRoundTrip<'info> {
     #[account(mut, token::mint = intermediate_mint, token::authority = pool_a_state)]
     pub pool_a_intermediate_vault: Account<'info, TokenAccount>,
 
-    /// Pool B: intermediate -> WSOL.
     /// CHECK: Raw Raydium CLMM state; owner is constrained to the CLMM program above, and the adapter must validate its discriminator, PDA, mints, vault links, config, and observation before CPI.
+    /// Pool B: intermediate -> WSOL.
     #[account(mut, owner = RAYDIUM_CLMM_PROGRAM_ID)]
     pub pool_b_state: UncheckedAccount<'info>,
     /// CHECK: Raw Raydium CLMM config; owner is constrained above and the adapter must verify it matches the pool state's stored config.
