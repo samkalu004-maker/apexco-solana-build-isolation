@@ -2,8 +2,6 @@ name: Rust and Anchor isolation
 on:
   push:
     branches: [ci/instabox-runner-safe]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +10,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name
     runs-on: instabox-medium
     timeout-minutes: 90
     steps:
@@ -37,10 +34,11 @@ jobs:
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
       - name: Install Anchor CLI 1.2.2
         run: |
+          mkdir -p "$HOME/.local/bin"
           curl -fsSL https://github.com/otter-sec/anchor/releases/download/v1.2.2/anchor-1.2.2-x86_64-unknown-linux-gnu -o /tmp/anchor
           echo "e2c35a973bcfe476f3a89b120e99820f917229faf33d3e71f6625bd94199e741  /tmp/anchor" | sha256sum --check
-          chmod +x /tmp/anchor
-          sudo mv /tmp/anchor /usr/local/bin/anchor
+          install -m 0755 /tmp/anchor "$HOME/.local/bin/anchor"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           anchor --version | grep -Fq "1.2.2"
           solana --version | grep -Fq "4.1.2"
       - name: Anchor build for Devnet
