@@ -1,6 +1,6 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, program_error::ProgramError,
+        account_info::AccountInfo, entrypoint::ProgramResult, msg, program_error::ProgramError,
         program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
     },
     InstructionData, ToAccountMetas,
