@@ -105,11 +105,11 @@ fn pool_signer_seeds(
     ))
 }
 
-fn token_transfer(
-    source: &AccountInfo,
-    destination: &AccountInfo,
-    authority: &AccountInfo,
-    token_program: &AccountInfo,
+fn token_transfer<'info>(
+    source: &AccountInfo<'info>,
+    destination: &AccountInfo<'info>,
+    authority: &AccountInfo<'info>,
+    token_program: &AccountInfo<'info>,
     amount: u64,
     signer_seeds: Option<&[&[u8]]>,
 ) -> ProgramResult {
