@@ -415,7 +415,9 @@ async fn send(
 
 #[tokio::test]
 async fn local_validator_executes_two_clmm_swaps_with_separate_bitmap_groups() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     send(&mut context, &fixtures, 10, false).await.unwrap();
     assert_eq!(token_amount(&mut context, fixtures.base_user).await, 1_010);
@@ -427,7 +429,9 @@ async fn local_validator_executes_two_clmm_swaps_with_separate_bitmap_groups() {
 
 #[tokio::test]
 async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing_tokens() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup_with_intermediate_balance(55).await;
     send(&mut context, &fixtures, 10, false).await.unwrap();
     assert_eq!(LAST_CLMM_SELL_INPUT.load(Ordering::SeqCst), 120);
@@ -440,7 +444,9 @@ async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing
 
 #[tokio::test]
 async fn local_validator_rejects_wrong_intermediate_mint() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     ix.accounts[4].pubkey = WRAPPED_SOL_MINT;
@@ -461,7 +467,9 @@ async fn local_validator_rejects_wrong_intermediate_mint() {
 
 #[tokio::test]
 async fn local_validator_rejects_pool_a_vault_from_pool_b() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     ix.accounts[8].pubkey = fixtures.pool_b.base_vault;
@@ -482,7 +490,9 @@ async fn local_validator_rejects_pool_a_vault_from_pool_b() {
 
 #[tokio::test]
 async fn local_validator_rejects_insufficient_user_input_balance() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     ix.data[8..16].copy_from_slice(&2_000u64.to_le_bytes());
@@ -503,7 +513,9 @@ async fn local_validator_rejects_insufficient_user_input_balance() {
 
 #[tokio::test]
 async fn local_validator_rolls_back_first_clmm_swap_when_second_cpi_fails() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     assert!(send(&mut context, &fixtures, 10, true).await.is_err());
     assert_eq!(token_amount(&mut context, fixtures.base_user).await, 1_000);
@@ -515,7 +527,9 @@ async fn local_validator_rolls_back_first_clmm_swap_when_second_cpi_fails() {
 
 #[tokio::test]
 async fn local_validator_rolls_back_both_clmm_swaps_when_net_profit_floor_fails() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     assert!(send(&mut context, &fixtures, 20, false).await.is_err());
     assert_eq!(token_amount(&mut context, fixtures.base_user).await, 1_000);
@@ -527,7 +541,9 @@ async fn local_validator_rolls_back_both_clmm_swaps_when_net_profit_floor_fails(
 
 #[tokio::test]
 async fn local_validator_rejects_pool_a_tick_array_reused_for_pool_b() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     // The 19 fixed accounts are followed by [bitmap A, tick A, bitmap B, tick B].
