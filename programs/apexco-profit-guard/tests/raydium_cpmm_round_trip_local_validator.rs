@@ -1,8 +1,12 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
         program::{invoke, invoke_signed},
-        program_error::ProgramError, program_option::COption, program_pack::Pack, pubkey::Pubkey,
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
         system_program,
     },
     InstructionData, ToAccountMetas,
@@ -124,10 +128,8 @@ fn mock_raydium_cpmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
         amount_in,
         None,
     )?;
-    let (_, authority_bump) = Pubkey::find_program_address(
-        &[RAYDIUM_AUTH_SEED.as_bytes()],
-        &RAYDIUM_CPMM_PROGRAM_ID,
-    );
+    let (_, authority_bump) =
+        Pubkey::find_program_address(&[RAYDIUM_AUTH_SEED.as_bytes()], &RAYDIUM_CPMM_PROGRAM_ID);
     let bump_seed = [authority_bump];
     let authority_seeds: &[&[u8]] = &[RAYDIUM_AUTH_SEED.as_bytes(), &bump_seed];
     token_transfer(
@@ -139,8 +141,6 @@ fn mock_raydium_cpmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
         Some(authority_seeds),
     )
 }
-
-
 
 fn anchor_entrypoint_for_program_test<'a, 'b, 'c, 'd>(
     program_id: &'a Pubkey,
