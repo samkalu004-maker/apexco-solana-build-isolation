@@ -107,7 +107,11 @@ fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) ->
     let amount_in = u64::from_le_bytes(data[8..16].try_into().unwrap());
     let amount_out = u64::from_le_bytes(data[16..24].try_into().unwrap());
     if data[..8] == BUY_EXACT_QUOTE_IN_V2 {
-        msg!("PumpSwap mock BUY amount_in={} amount_out={}", amount_in, amount_out);
+        msg!(
+            "PumpSwap mock BUY amount_in={} amount_out={}",
+            amount_in,
+            amount_out
+        );
         for (index, account) in accounts.iter().enumerate().take(17) {
             msg!("PumpSwap mock account[{}]={}", index, account.key);
         }
@@ -119,7 +123,11 @@ fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) ->
             let data = accounts[7].try_borrow_data()?;
             u64::from_le_bytes(data[64..72].try_into().unwrap())
         };
-        msg!("PumpSwap mock balances before user_base={} pool_base={}", before_user_base, before_pool_base);
+        msg!(
+            "PumpSwap mock balances before user_base={} pool_base={}",
+            before_user_base,
+            before_pool_base
+        );
         raw_transfer(&accounts[6], &accounts[8], amount_in)?;
         raw_transfer(&accounts[7], &accounts[5], amount_out)?;
         let after_user_base = {
@@ -437,7 +445,9 @@ async fn send_round_trip(
 
 #[tokio::test]
 async fn local_validator_executes_pumpswap_round_trip_with_balance_delta_guard() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     send_round_trip(&mut context, &fixtures, false)
         .await
@@ -451,7 +461,9 @@ async fn local_validator_executes_pumpswap_round_trip_with_balance_delta_guard()
 
 #[tokio::test]
 async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing_tokens() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup_with_intermediate_balance(55).await;
     send_round_trip(&mut context, &fixtures, false)
         .await
@@ -466,7 +478,9 @@ async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing
 
 #[tokio::test]
 async fn local_validator_rolls_back_pumpswap_buy_when_second_sell_cpi_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     assert!(send_round_trip(&mut context, &fixtures, true)
         .await
@@ -480,7 +494,9 @@ async fn local_validator_rolls_back_pumpswap_buy_when_second_sell_cpi_fails() {
 
 #[tokio::test]
 async fn local_validator_rolls_back_both_pumpswap_legs_when_net_profit_floor_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Args are Borsh-encoded after the 8-byte Anchor discriminator:
@@ -519,7 +535,9 @@ async fn submit_custom_instruction(
 
 #[tokio::test]
 async fn local_validator_reverts_buy_when_second_pool_has_insufficient_quote_liquidity() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     // Pool B's quote vault cannot fund the second-leg WSOL output.
     let (mut context, fixtures) = setup_with_pool_b_quote_reserve(0).await;
     assert!(send_round_trip(&mut context, &fixtures, false)
@@ -534,7 +552,9 @@ async fn local_validator_reverts_buy_when_second_pool_has_insufficient_quote_liq
 
 #[tokio::test]
 async fn local_validator_rejects_pool_a_vault_from_another_pool() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Account order: payer, user accounts, shared config, then pool A state/base/quote vault.
@@ -551,7 +571,9 @@ async fn local_validator_rejects_pool_a_vault_from_another_pool() {
 
 #[tokio::test]
 async fn local_validator_rejects_wrong_intermediate_mint() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Intermediate mint is account index 4; substituting WSOL violates the distinct-mint guard.
@@ -568,7 +590,9 @@ async fn local_validator_rejects_wrong_intermediate_mint() {
 
 #[tokio::test]
 async fn local_validator_rejects_forged_global_config_account() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // GlobalConfig is a PDA owned by PumpSwap; an arbitrary account must not pass.
@@ -585,7 +609,9 @@ async fn local_validator_rejects_forged_global_config_account() {
 
 #[tokio::test]
 async fn local_validator_reverts_when_first_leg_has_insufficient_user_liquidity() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // The WSOL user account holds 1,000 units; request more than that.
