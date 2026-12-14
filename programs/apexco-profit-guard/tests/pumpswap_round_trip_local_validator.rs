@@ -1,7 +1,14 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, instruction, msg, program::{invoke, invoke_signed}, program_error::ProgramError,
-        program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
+        instruction, msg,
+        program::{invoke, invoke_signed},
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
+        system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -82,15 +89,44 @@ fn write_key(data: &mut [u8], offset: usize, key: Pubkey) {
     data[offset..offset + 32].copy_from_slice(key.as_ref());
 }
 
-fn pool_signer_seeds(pool: &AccountInfo) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>), ProgramError> {
+fn pool_signer_seeds(
+    pool: &AccountInfo,
+) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>), ProgramError> {
     let data = pool.try_borrow_data()?;
-    if data.len() < 107 { return Err(ProgramError::InvalidAccountData); }
-    Ok((data[9..11].to_vec(), data[11..43].to_vec(), data[43..75].to_vec(), data[75..107].to_vec(), vec![data[8]]))
+    if data.len() < 107 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    Ok((
+        data[9..11].to_vec(),
+        data[11..43].to_vec(),
+        data[43..75].to_vec(),
+        data[75..107].to_vec(),
+        vec![data[8]],
+    ))
 }
 
-fn token_transfer(source: &AccountInfo, destination: &AccountInfo, authority: &AccountInfo, token_program: &AccountInfo, amount: u64, signer_seeds: Option<&[&[u8]]>) -> ProgramResult {
-    let transfer = spl_token::instruction::transfer(token_program.key, source.key, destination.key, authority.key, &[], amount)?;
-    let infos = [source.clone(), destination.clone(), authority.clone(), token_program.clone()];
+fn token_transfer(
+    source: &AccountInfo,
+    destination: &AccountInfo,
+    authority: &AccountInfo,
+    token_program: &AccountInfo,
+    amount: u64,
+    signer_seeds: Option<&[&[u8]]>,
+) -> ProgramResult {
+    let transfer = spl_token::instruction::transfer(
+        token_program.key,
+        source.key,
+        destination.key,
+        authority.key,
+        &[],
+        amount,
+    )?;
+    let infos = [
+        source.clone(),
+        destination.clone(),
+        authority.clone(),
+        token_program.clone(),
+    ];
     match signer_seeds {
         Some(seeds) => invoke_signed(&transfer, &infos, &[seeds]),
         None => invoke(&transfer, &infos),
@@ -127,10 +163,24 @@ fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) ->
             before_user_base,
             before_pool_base
         );
-        token_transfer(&accounts[6], &accounts[8], &accounts[1], &accounts[9], amount_in, None)?;
+        token_transfer(
+            &accounts[6],
+            &accounts[8],
+            &accounts[1],
+            &accounts[9],
+            amount_in,
+            None,
+        )?;
         let (index, creator, base_mint, quote_mint, bump) = pool_signer_seeds(&accounts[0])?;
         let pool_seeds: &[&[u8]] = &[b"pool", &index, &creator, &base_mint, &quote_mint, &bump];
-        token_transfer(&accounts[7], &accounts[5], &accounts[0], &accounts[9], amount_out, Some(pool_seeds))?;
+        token_transfer(
+            &accounts[7],
+            &accounts[5],
+            &accounts[0],
+            &accounts[9],
+            amount_out,
+            Some(pool_seeds),
+        )?;
         let after_user_base = {
             let data = accounts[5].try_borrow_data()?;
             u64::from_le_bytes(data[64..72].try_into().unwrap())
@@ -142,10 +192,24 @@ fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) ->
         if FAIL_SECOND_PUMPSWAP_CPI.swap(false, Ordering::SeqCst) {
             return Err(ProgramError::Custom(77));
         }
-        token_transfer(&accounts[5], &accounts[7], &accounts[1], &accounts[9], amount_in, None)?;
+        token_transfer(
+            &accounts[5],
+            &accounts[7],
+            &accounts[1],
+            &accounts[9],
+            amount_in,
+            None,
+        )?;
         let (index, creator, base_mint, quote_mint, bump) = pool_signer_seeds(&accounts[0])?;
         let pool_seeds: &[&[u8]] = &[b"pool", &index, &creator, &base_mint, &quote_mint, &bump];
-        token_transfer(&accounts[8], &accounts[6], &accounts[0], &accounts[9], amount_out, Some(pool_seeds))
+        token_transfer(
+            &accounts[8],
+            &accounts[6],
+            &accounts[0],
+            &accounts[9],
+            amount_out,
+            Some(pool_seeds),
+        )
     } else {
         Err(ProgramError::InvalidInstructionData)
     }
