@@ -142,6 +142,10 @@ fn mock_raydium_cpmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
     )
 }
 
+fn mock_token_program(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    spl_token::processor::Processor::process(program_id, accounts, data)
+}
+
 fn anchor_entrypoint_for_program_test<'a, 'b, 'c, 'd>(
     program_id: &'a Pubkey,
     accounts: &'b [AccountInfo<'c>],
@@ -236,7 +240,7 @@ async fn setup(
     test.add_program(
         "spl_token",
         spl_token::ID,
-        processor!(spl_token::processor::Processor::process),
+        processor!(mock_token_program),
     );
 
     let authority = Keypair::new();
