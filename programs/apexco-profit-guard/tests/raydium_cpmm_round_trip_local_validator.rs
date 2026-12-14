@@ -11,7 +11,7 @@ use anchor_lang::{
     },
     InstructionData, ToAccountMetas,
 };
-use anchor_spl::token::spl_token;
+use spl_token;
 use solana_program_test::{processor, ProgramTest, ProgramTestContext};
 use solana_sdk::{
     account::Account as SolanaAccount,
