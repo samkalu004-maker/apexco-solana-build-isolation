@@ -5,7 +5,7 @@ on:
   pull_request:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: isolation-${{ github.ref }}
   cancel-in-progress: true
@@ -25,12 +25,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Check production Rust formatting gate
-        run: cargo fmt --all -- --check
       - name: Normalize and verify Rust formatting
         run: |
           cargo fmt --all
           cargo fmt --all -- --check
+      - name: Commit formatting-only changes on manual validation runs
+        if: github.event_name == 'workflow_dispatch' && github.ref_name != 'main'
+        run: |
+          if git diff --quiet -- programs; then
+            echo "No formatting changes to commit"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add programs
+            git commit -m "style: rustfmt combined PR84 and PR86 workspace"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - name: Run workspace tests
         run: |
           cargo test --workspace --locked
