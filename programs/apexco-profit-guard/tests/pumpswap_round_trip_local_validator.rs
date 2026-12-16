@@ -375,13 +375,17 @@ async fn setup_with_liquidity(
         token_account(WRAPPED_SOL_MINT, buyback_wallet, 0),
     );
 
-    let fee_config = Pubkey::find_program_address(
+    let (fee_config, fee_config_bump) = Pubkey::find_program_address(
         &[b"fee_config", PUMP_SWAP_PROGRAM_ID.as_ref()],
         &PUMP_FEES_PROGRAM_ID,
-    )
-    .0;
-    let mut fee_data = vec![0u8; 8];
-    fee_data.copy_from_slice(&PUMP_FEES_CONFIG_DISCRIMINATOR);
+    );
+    // FeeConfig: discriminator + bump + admin + flat fees + one regular and
+    // one stable FeeTier (40 bytes each), matching the current Pump Fees IDL.
+    let mut fee_data = vec![0u8; 153];
+    fee_data[..8].copy_from_slice(&PUMP_FEES_CONFIG_DISCRIMINATOR);
+    fee_data[8] = fee_config_bump;
+    fee_data[65..69].copy_from_slice(&1u32.to_le_bytes());
+    fee_data[109..113].copy_from_slice(&1u32.to_le_bytes());
     test.add_account(fee_config, raw_account(PUMP_FEES_PROGRAM_ID, fee_data));
 
     let user_volume = Pubkey::find_program_address(
