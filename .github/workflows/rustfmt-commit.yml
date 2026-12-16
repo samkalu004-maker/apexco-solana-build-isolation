@@ -1,0 +1,32 @@
+name: Rustfmt commit for isolated validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Apply workspace formatting
+        run: cargo fmt --all
+      - name: Commit formatting-only changes to validation branch
+        run: |
+          if git diff --quiet -- programs; then
+            echo "Rust workspace already formatted"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add programs
+          git commit -m "style: rustfmt combined PR84 and PR86 workspace"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
