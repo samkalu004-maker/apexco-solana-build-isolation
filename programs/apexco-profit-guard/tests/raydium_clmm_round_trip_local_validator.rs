@@ -1,7 +1,12 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult,
-        program_error::ProgramError, program_option::COption, program_pack::Pack, pubkey::Pubkey,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
+        program::{invoke, invoke_signed},
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
         system_program,
     },
     InstructionData, ToAccountMetas,
@@ -38,7 +43,9 @@ fn executable_account() -> SolanaAccount {
     SolanaAccount {
         lamports: 1,
         data: vec![],
-        owner: "BPFLoader2111111111111111111111111111111111".parse().unwrap(),
+        owner: "BPFLoader2111111111111111111111111111111111"
+            .parse()
+            .unwrap(),
         executable: true,
         rent_epoch: 0,
     }
@@ -100,35 +107,10 @@ fn token_transfer<'info>(
         token_program.clone(),
     ];
     if let Some(seeds) = signer_seeds {
-        anchor_lang::solana_program::program::invoke_signed(&instruction, &account_infos, &[seeds])
+        invoke_signed(&instruction, &account_infos, &[seeds])
     } else {
-        anchor_lang::solana_program::program::invoke(&instruction, &account_infos)
+        invoke(&instruction, &account_infos)
     }
-}
-
-fn pool_signer_seeds(
-    pool_state: &AccountInfo,
-) -> Result<(Pubkey, Pubkey, Pubkey, [u8; 1]), ProgramError> {
-    let data = pool_state.try_borrow_data()?;
-    if data.len() < 137 {
-        return Err(ProgramError::InvalidAccountData);
-    }
-    let config = Pubkey::new_from_array(
-        data[9..41]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidAccountData)?,
-    );
-    let mint_0 = Pubkey::new_from_array(
-        data[73..105]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidAccountData)?,
-    );
-    let mint_1 = Pubkey::new_from_array(
-        data[105..137]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidAccountData)?,
-    );
-    Ok((config, mint_0, mint_1, [data[8]]))
 }
 
 fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
@@ -139,30 +121,28 @@ fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
     if call_index == 1 && FAIL_SECOND_CLMM_CPI.load(Ordering::SeqCst) {
         return Err(ProgramError::Custom(77));
     }
-    let amount_in = u64::from_le_bytes(
-        data[8..16]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidInstructionData)?,
-    );
-    let amount_out = u64::from_le_bytes(
-        data[16..24]
-            .try_into()
-            .map_err(|_| ProgramError::InvalidInstructionData)?,
-    );
+    let amount_in = u64::from_le_bytes(data[8..16].try_into().unwrap());
+    let amount_out = u64::from_le_bytes(data[16..24].try_into().unwrap());
     if call_index == 1 {
         LAST_CLMM_SELL_INPUT.store(amount_in, Ordering::SeqCst);
     }
-    let (config, mint_0, mint_1, bump) = pool_signer_seeds(&accounts[2])?;
-    let signer_seeds: &[&[u8]] = &[
+    let pool_data = accounts[2].try_borrow_data()?;
+    if pool_data.len() < 137 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let bump = [pool_data[8]];
+    let config = Pubkey::new_from_array(pool_data[9..41].try_into().unwrap());
+    let base_mint = Pubkey::new_from_array(pool_data[73..105].try_into().unwrap());
+    let intermediate_mint = Pubkey::new_from_array(pool_data[105..137].try_into().unwrap());
+    drop(pool_data);
+    let pool_signer_seeds: &[&[u8]] = &[
         b"pool",
         config.as_ref(),
-        mint_0.as_ref(),
-        mint_1.as_ref(),
+        base_mint.as_ref(),
+        intermediate_mint.as_ref(),
         &bump,
     ];
     let token_program = &accounts[8];
-    // Raydium CLMM transfers user input into its input vault, then signs
-    // for the pool PDA to transfer output from the output vault to the user.
     token_transfer(
         &accounts[3],
         &accounts[5],
@@ -177,7 +157,7 @@ fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
         &accounts[2],
         token_program,
         amount_out,
-        Some(signer_seeds),
+        Some(pool_signer_seeds),
     )
 }
 
@@ -435,7 +415,9 @@ async fn send(
 
 #[tokio::test]
 async fn local_validator_executes_two_clmm_swaps_with_separate_bitmap_groups() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     send(&mut context, &fixtures, 10, false).await.unwrap();
     assert_eq!(token_amount(&mut context, fixtures.base_user).await, 1_010);
@@ -447,7 +429,9 @@ async fn local_validator_executes_two_clmm_swaps_with_separate_bitmap_groups() {
 
 #[tokio::test]
 async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing_tokens() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup_with_intermediate_balance(55).await;
     send(&mut context, &fixtures, 10, false).await.unwrap();
     assert_eq!(LAST_CLMM_SELL_INPUT.load(Ordering::SeqCst), 120);
@@ -460,7 +444,9 @@ async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing
 
 #[tokio::test]
 async fn local_validator_rejects_wrong_intermediate_mint() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     ix.accounts[4].pubkey = WRAPPED_SOL_MINT;
@@ -481,7 +467,9 @@ async fn local_validator_rejects_wrong_intermediate_mint() {
 
 #[tokio::test]
 async fn local_validator_rejects_pool_a_vault_from_pool_b() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     ix.accounts[8].pubkey = fixtures.pool_b.base_vault;
@@ -502,7 +490,9 @@ async fn local_validator_rejects_pool_a_vault_from_pool_b() {
 
 #[tokio::test]
 async fn local_validator_rejects_insufficient_user_input_balance() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     ix.data[8..16].copy_from_slice(&2_000u64.to_le_bytes());
@@ -523,7 +513,9 @@ async fn local_validator_rejects_insufficient_user_input_balance() {
 
 #[tokio::test]
 async fn local_validator_rolls_back_first_clmm_swap_when_second_cpi_fails() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     assert!(send(&mut context, &fixtures, 10, true).await.is_err());
     assert_eq!(token_amount(&mut context, fixtures.base_user).await, 1_000);
@@ -535,7 +527,9 @@ async fn local_validator_rolls_back_first_clmm_swap_when_second_cpi_fails() {
 
 #[tokio::test]
 async fn local_validator_rolls_back_both_clmm_swaps_when_net_profit_floor_fails() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     assert!(send(&mut context, &fixtures, 20, false).await.is_err());
     assert_eq!(token_amount(&mut context, fixtures.base_user).await, 1_000);
@@ -547,7 +541,9 @@ async fn local_validator_rolls_back_both_clmm_swaps_when_net_profit_floor_fails(
 
 #[tokio::test]
 async fn local_validator_rejects_pool_a_tick_array_reused_for_pool_b() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_ix(&fixtures, fixtures.authority.pubkey(), 10);
     // The 19 fixed accounts are followed by [bitmap A, tick A, bitmap B, tick B].
