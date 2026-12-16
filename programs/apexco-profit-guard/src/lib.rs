@@ -1257,17 +1257,22 @@ fn validate_pumpswap_fee_config_data(data: &[u8]) -> Result<()> {
     let fee_tier_count = read_pumpswap_u32(data, cursor)? as usize;
     cursor = cursor
         .checked_add(4)
-        .and_then(|value| fee_tier_count.checked_mul(40).and_then(|size| value.checked_add(size)))
+        .and_then(|value| {
+            fee_tier_count
+                .checked_mul(40)
+                .and_then(|size| value.checked_add(size))
+        })
         .ok_or_else(|| error!(GuardError::InvalidPumpSwapFeeConfig))?;
     let stable_fee_tier_count = read_pumpswap_u32(data, cursor)? as usize;
     let required = cursor
         .checked_add(4)
-        .and_then(|value| stable_fee_tier_count.checked_mul(40).and_then(|size| value.checked_add(size)))
+        .and_then(|value| {
+            stable_fee_tier_count
+                .checked_mul(40)
+                .and_then(|size| value.checked_add(size))
+        })
         .ok_or_else(|| error!(GuardError::InvalidPumpSwapFeeConfig))?;
-    require!(
-        data.len() >= required,
-        GuardError::InvalidPumpSwapFeeConfig
-    );
+    require!(data.len() >= required, GuardError::InvalidPumpSwapFeeConfig);
     Ok(())
 }
 
