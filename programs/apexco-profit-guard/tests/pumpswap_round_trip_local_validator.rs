@@ -1,7 +1,13 @@
 use anchor_lang::{
     solana_program::{
-        account_info::AccountInfo, entrypoint::ProgramResult, program_error::ProgramError,
-        program_option::COption, program_pack::Pack, pubkey::Pubkey, system_program,
+        account_info::AccountInfo,
+        entrypoint::ProgramResult,
+        program::{invoke, invoke_signed},
+        program_error::ProgramError,
+        program_option::COption,
+        program_pack::Pack,
+        pubkey::Pubkey,
+        system_program,
     },
     InstructionData, ToAccountMetas,
 };
@@ -82,35 +88,6 @@ fn write_key(data: &mut [u8], offset: usize, key: Pubkey) {
     data[offset..offset + 32].copy_from_slice(key.as_ref());
 }
 
-fn token_transfer<'info>(
-    source: &AccountInfo<'info>,
-    destination: &AccountInfo<'info>,
-    authority: &AccountInfo<'info>,
-    token_program: &AccountInfo<'info>,
-    amount: u64,
-    signer_seeds: Option<&[&[u8]]>,
-) -> ProgramResult {
-    let instruction = spl_token::instruction::transfer(
-        token_program.key,
-        source.key,
-        destination.key,
-        authority.key,
-        &[],
-        amount,
-    )?;
-    let account_infos = [
-        source.clone(),
-        destination.clone(),
-        authority.clone(),
-        token_program.clone(),
-    ];
-    if let Some(seeds) = signer_seeds {
-        anchor_lang::solana_program::program::invoke_signed(&instruction, &account_infos, &[seeds])
-    } else {
-        anchor_lang::solana_program::program::invoke(&instruction, &account_infos)
-    }
-}
-
 fn pool_signer_seeds(
     pool_state: &AccountInfo,
 ) -> Result<(u16, Pubkey, Pubkey, Pubkey, [u8; 1]), ProgramError> {
@@ -139,6 +116,34 @@ fn pool_signer_seeds(
             .map_err(|_| ProgramError::InvalidAccountData)?,
     );
     Ok((index, creator, base_mint, quote_mint, [data[8]]))
+}
+
+fn token_transfer<'info>(
+    source: &AccountInfo<'info>,
+    destination: &AccountInfo<'info>,
+    authority: &AccountInfo<'info>,
+    token_program: &AccountInfo<'info>,
+    amount: u64,
+    signer_seeds: Option<&[&[u8]]>,
+) -> ProgramResult {
+    let transfer = spl_token::instruction::transfer(
+        token_program.key,
+        source.key,
+        destination.key,
+        authority.key,
+        &[],
+        amount,
+    )?;
+    let infos = [
+        source.clone(),
+        destination.clone(),
+        authority.clone(),
+        token_program.clone(),
+    ];
+    match signer_seeds {
+        Some(seeds) => invoke_signed(&transfer, &infos, &[seeds]),
+        None => invoke(&transfer, &infos),
+    }
 }
 
 fn mock_pumpswap(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
@@ -373,13 +378,17 @@ async fn setup_with_liquidity(
         token_account(WRAPPED_SOL_MINT, buyback_wallet, 0),
     );
 
-    let fee_config = Pubkey::find_program_address(
+    let (fee_config, fee_config_bump) = Pubkey::find_program_address(
         &[b"fee_config", PUMP_SWAP_PROGRAM_ID.as_ref()],
         &PUMP_FEES_PROGRAM_ID,
-    )
-    .0;
-    let mut fee_data = vec![0u8; 8];
-    fee_data.copy_from_slice(&PUMP_FEES_CONFIG_DISCRIMINATOR);
+    );
+    // FeeConfig: discriminator + bump + admin + flat fees + one regular and
+    // one stable FeeTier (40 bytes each), matching the current Pump Fees IDL.
+    let mut fee_data = vec![0u8; 153];
+    fee_data[..8].copy_from_slice(&PUMP_FEES_CONFIG_DISCRIMINATOR);
+    fee_data[8] = fee_config_bump;
+    fee_data[65..69].copy_from_slice(&1u32.to_le_bytes());
+    fee_data[109..113].copy_from_slice(&1u32.to_le_bytes());
     test.add_account(fee_config, raw_account(PUMP_FEES_PROGRAM_ID, fee_data));
 
     let user_volume = Pubkey::find_program_address(
@@ -387,7 +396,7 @@ async fn setup_with_liquidity(
         &PUMP_SWAP_PROGRAM_ID,
     )
     .0;
-    let mut user_volume_data = vec![0u8; 82];
+    let mut user_volume_data = vec![0u8; 90];
     user_volume_data[..8].copy_from_slice(&[86, 255, 112, 14, 102, 53, 154, 250]);
     write_key(&mut user_volume_data, 8, payer);
     test.add_account(
@@ -505,7 +514,9 @@ async fn send_round_trip(
 
 #[tokio::test]
 async fn local_validator_executes_pumpswap_round_trip_with_balance_delta_guard() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     send_round_trip(&mut context, &fixtures, false)
         .await
@@ -519,7 +530,9 @@ async fn local_validator_executes_pumpswap_round_trip_with_balance_delta_guard()
 
 #[tokio::test]
 async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing_tokens() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup_with_intermediate_balance(55).await;
     send_round_trip(&mut context, &fixtures, false)
         .await
@@ -534,7 +547,9 @@ async fn local_validator_sell_spends_only_first_leg_delta_and_preserves_existing
 
 #[tokio::test]
 async fn local_validator_rolls_back_pumpswap_buy_when_second_sell_cpi_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     assert!(send_round_trip(&mut context, &fixtures, true)
         .await
@@ -548,7 +563,9 @@ async fn local_validator_rolls_back_pumpswap_buy_when_second_sell_cpi_fails() {
 
 #[tokio::test]
 async fn local_validator_rolls_back_both_pumpswap_legs_when_net_profit_floor_fails() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Args are Borsh-encoded after the 8-byte Anchor discriminator:
@@ -587,7 +604,9 @@ async fn submit_custom_instruction(
 
 #[tokio::test]
 async fn local_validator_reverts_buy_when_second_pool_has_insufficient_quote_liquidity() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     // Pool B's quote vault cannot fund the second-leg WSOL output.
     let (mut context, fixtures) = setup_with_pool_b_quote_reserve(0).await;
     assert!(send_round_trip(&mut context, &fixtures, false)
@@ -602,7 +621,9 @@ async fn local_validator_reverts_buy_when_second_pool_has_insufficient_quote_liq
 
 #[tokio::test]
 async fn local_validator_rejects_pool_a_vault_from_another_pool() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Account order: payer, user accounts, shared config, then pool A state/base/quote vault.
@@ -619,7 +640,9 @@ async fn local_validator_rejects_pool_a_vault_from_another_pool() {
 
 #[tokio::test]
 async fn local_validator_rejects_wrong_intermediate_mint() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // Intermediate mint is account index 4; substituting WSOL violates the distinct-mint guard.
@@ -636,7 +659,9 @@ async fn local_validator_rejects_wrong_intermediate_mint() {
 
 #[tokio::test]
 async fn local_validator_rejects_forged_global_config_account() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // GlobalConfig is a PDA owned by PumpSwap; an arbitrary account must not pass.
@@ -653,7 +678,9 @@ async fn local_validator_rejects_forged_global_config_account() {
 
 #[tokio::test]
 async fn local_validator_reverts_when_first_leg_has_insufficient_user_liquidity() {
-    let _guard = LOCAL_VALIDATOR_TEST_LOCK.lock().unwrap();
+    let _guard = LOCAL_VALIDATOR_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut context, fixtures) = setup().await;
     let mut ix = round_trip_instruction(&fixtures);
     // The WSOL user account holds 1,000 units; request more than that.
