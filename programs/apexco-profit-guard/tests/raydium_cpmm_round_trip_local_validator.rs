@@ -378,7 +378,11 @@ async fn local_validator_executes_cpmm_round_trip_and_restores_intermediate_bala
     submit(&mut context, &fixtures, round_trip_ix(&fixtures), false)
         .await
         .unwrap();
-    assert_eq!(CPI_COUNT.load(Ordering::SeqCst), 2, "both swap legs must execute inside the guard instruction");
+    assert_eq!(
+        CPI_COUNT.load(Ordering::SeqCst),
+        2,
+        "both swap legs must execute inside the guard instruction"
+    );
     assert_eq!(amount(&mut context, fixtures.base_user).await, 1_010);
     assert_eq!(amount(&mut context, fixtures.intermediate_user).await, 0);
 }
@@ -418,13 +422,16 @@ async fn local_validator_cpmm_profit_floor_failure_rolls_back_both_legs() {
     assert_eq!(amount(&mut context, fixtures.intermediate_user).await, 0);
 }
 
-
 fn replace_account_meta(
     ix: &mut anchor_lang::solana_program::instruction::Instruction,
     from: Pubkey,
     to: Pubkey,
 ) {
-    let meta = ix.accounts.iter_mut().find(|meta| meta.pubkey == from).unwrap();
+    let meta = ix
+        .accounts
+        .iter_mut()
+        .find(|meta| meta.pubkey == from)
+        .unwrap();
     meta.pubkey = to;
 }
 
@@ -437,7 +444,11 @@ async fn local_validator_cpmm_rejects_pool_b_vault_substitution() {
     let mut ix = round_trip_ix(&fixtures);
     // Both accounts are valid WSOL vault accounts with the Raydium authority;
     // only the pool-state-to-vault relationship distinguishes the correct one.
-    replace_account_meta(&mut ix, fixtures.pool_b.intermediate_vault, fixtures.pool_a.base_vault);
+    replace_account_meta(
+        &mut ix,
+        fixtures.pool_b.intermediate_vault,
+        fixtures.pool_a.base_vault,
+    );
     assert!(submit(&mut context, &fixtures, ix, false).await.is_err());
     assert_eq!(amount(&mut context, fixtures.base_user).await, 1_000);
     assert_eq!(amount(&mut context, fixtures.intermediate_user).await, 0);
@@ -463,9 +474,11 @@ async fn local_validator_cpmm_second_pool_insufficient_liquidity_rolls_back() {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     // Pool B has less WSOL than the mock's required return amount.
     let (mut context, fixtures) = setup(0, 50).await;
-    assert!(submit(&mut context, &fixtures, round_trip_ix(&fixtures), false)
-        .await
-        .is_err());
+    assert!(
+        submit(&mut context, &fixtures, round_trip_ix(&fixtures), false)
+            .await
+            .is_err()
+    );
     assert_eq!(amount(&mut context, fixtures.base_user).await, 1_000);
     assert_eq!(amount(&mut context, fixtures.intermediate_user).await, 0);
 }
