@@ -25,6 +25,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+      - name: Check production Rust formatting gate
+        run: cargo fmt --all -- --check
       - name: Normalize and verify Rust formatting
         run: |
           cargo fmt --all
