@@ -1326,7 +1326,7 @@ fn validate_pumpswap_shared_accounts(
     );
     let volume_data = user_volume_accumulator.try_borrow_data()?;
     require!(
-        volume_data.len() >= 82
+        volume_data.len() >= 90
             && volume_data.get(0..8) == Some(&PUMP_USER_VOLUME_DISCRIMINATOR)
             && read_pumpswap_pubkey(&volume_data, 8)? == *payer,
         GuardError::InvalidPumpSwapUserVolumeAccumulator

@@ -389,7 +389,7 @@ async fn setup_with_liquidity(
         &PUMP_SWAP_PROGRAM_ID,
     )
     .0;
-    let mut user_volume_data = vec![0u8; 82];
+    let mut user_volume_data = vec![0u8; 90];
     user_volume_data[..8].copy_from_slice(&[86, 255, 112, 14, 102, 53, 154, 250]);
     write_key(&mut user_volume_data, 8, payer);
     test.add_account(
