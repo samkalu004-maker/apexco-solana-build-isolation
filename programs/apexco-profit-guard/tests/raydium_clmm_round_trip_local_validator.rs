@@ -77,25 +77,58 @@ fn write_key(data: &mut [u8], offset: usize, key: Pubkey) {
     data[offset..offset + 32].copy_from_slice(key.as_ref());
 }
 
-fn raw_swap_transfer(
-    source: &AccountInfo,
-    destination: &AccountInfo,
-    amount_in: u64,
-    amount_out: u64,
+fn token_transfer<'info>(
+    source: &AccountInfo<'info>,
+    destination: &AccountInfo<'info>,
+    authority: &AccountInfo<'info>,
+    token_program: &AccountInfo<'info>,
+    amount: u64,
+    signer_seeds: Option<&[&[u8]]>,
 ) -> ProgramResult {
-    let mut source_data = source.try_borrow_mut_data()?;
-    let mut destination_data = destination.try_borrow_mut_data()?;
-    let source_amount = u64::from_le_bytes(source_data[64..72].try_into().unwrap());
-    let destination_amount = u64::from_le_bytes(destination_data[64..72].try_into().unwrap());
-    let next_source = source_amount
-        .checked_sub(amount_in)
-        .ok_or(ProgramError::InsufficientFunds)?;
-    let next_destination = destination_amount
-        .checked_add(amount_out)
-        .ok_or(ProgramError::InvalidArgument)?;
-    source_data[64..72].copy_from_slice(&next_source.to_le_bytes());
-    destination_data[64..72].copy_from_slice(&next_destination.to_le_bytes());
-    Ok(())
+    let instruction = spl_token::instruction::transfer(
+        token_program.key,
+        source.key,
+        destination.key,
+        authority.key,
+        &[],
+        amount,
+    )?;
+    let account_infos = [
+        source.clone(),
+        destination.clone(),
+        authority.clone(),
+        token_program.clone(),
+    ];
+    if let Some(seeds) = signer_seeds {
+        anchor_lang::solana_program::program::invoke_signed(&instruction, &account_infos, &[seeds])
+    } else {
+        anchor_lang::solana_program::program::invoke(&instruction, &account_infos)
+    }
+}
+
+fn pool_signer_seeds(
+    pool_state: &AccountInfo,
+) -> Result<(Pubkey, Pubkey, Pubkey, [u8; 1]), ProgramError> {
+    let data = pool_state.try_borrow_data()?;
+    if data.len() < 137 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let config = Pubkey::new_from_array(
+        data[9..41]
+            .try_into()
+            .map_err(|_| ProgramError::InvalidAccountData)?,
+    );
+    let mint_0 = Pubkey::new_from_array(
+        data[73..105]
+            .try_into()
+            .map_err(|_| ProgramError::InvalidAccountData)?,
+    );
+    let mint_1 = Pubkey::new_from_array(
+        data[105..137]
+            .try_into()
+            .map_err(|_| ProgramError::InvalidAccountData)?,
+    );
+    Ok((config, mint_0, mint_1, [data[8]]))
 }
 
 fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
@@ -106,15 +139,47 @@ fn mock_raydium_clmm(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]
     if call_index == 1 && FAIL_SECOND_CLMM_CPI.load(Ordering::SeqCst) {
         return Err(ProgramError::Custom(77));
     }
-    let amount_in = u64::from_le_bytes(data[8..16].try_into().unwrap());
-    let amount_out = u64::from_le_bytes(data[16..24].try_into().unwrap());
+    let amount_in = u64::from_le_bytes(
+        data[8..16]
+            .try_into()
+            .map_err(|_| ProgramError::InvalidInstructionData)?,
+    );
+    let amount_out = u64::from_le_bytes(
+        data[16..24]
+            .try_into()
+            .map_err(|_| ProgramError::InvalidInstructionData)?,
+    );
     if call_index == 1 {
         LAST_CLMM_SELL_INPUT.store(amount_in, Ordering::SeqCst);
     }
-    raw_swap_transfer(&accounts[3], &accounts[4], amount_in, amount_out)
+    let (config, mint_0, mint_1, bump) = pool_signer_seeds(&accounts[2])?;
+    let signer_seeds: &[&[u8]] = &[
+        b"pool",
+        config.as_ref(),
+        mint_0.as_ref(),
+        mint_1.as_ref(),
+        &bump,
+    ];
+    let token_program = &accounts[8];
+    // Raydium CLMM transfers user input into its input vault, then signs
+    // for the pool PDA to transfer output from the output vault to the user.
+    token_transfer(
+        &accounts[3],
+        &accounts[5],
+        &accounts[0],
+        token_program,
+        amount_in,
+        None,
+    )?;
+    token_transfer(
+        &accounts[6],
+        &accounts[4],
+        &accounts[2],
+        token_program,
+        amount_out,
+        Some(signer_seeds),
+    )
 }
-
-fn mock_token_program(_program_id: &Pubkey, _accounts: &[AccountInfo], _data: &[u8]) -> ProgramResult { Ok(()) }
 
 fn anchor_entrypoint_for_program_test<'a, 'b, 'c, 'd>(
     program_id: &'a Pubkey,
@@ -238,7 +303,7 @@ async fn setup_with_intermediate_balance(
     test.add_program(
         "spl_token",
         spl_token::ID,
-        processor!(mock_token_program),
+        processor!(spl_token::processor::Processor::process),
     );
     test.add_account(TOKEN_2022_PROGRAM_ID, executable_account());
     test.add_account(MEMO_PROGRAM_ID, executable_account());
