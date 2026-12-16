@@ -1231,6 +1231,61 @@ fn validate_pumpswap_pool(
     Ok(())
 }
 
+fn read_pumpswap_u32(data: &[u8], offset: usize) -> Result<u32> {
+    let end = offset
+        .checked_add(4)
+        .ok_or_else(|| error!(GuardError::InvalidPumpSwapFeeConfig))?;
+    let bytes: [u8; 4] = data
+        .get(offset..end)
+        .ok_or_else(|| error!(GuardError::InvalidPumpSwapFeeConfig))?
+        .try_into()
+        .map_err(|_| error!(GuardError::InvalidPumpSwapFeeConfig))?;
+    Ok(u32::from_le_bytes(bytes))
+}
+
+// Pump Fees FeeConfig is Borsh encoded: discriminator, bump, admin,
+// flat_fees (3 u64s), then two Vec<FeeTier> values. FeeTier is u128 + 3 u64s
+// (40 bytes). The vectors make the account size variable; checking only the
+// discriminator accepts truncated accounts that the real Pump Fees program
+// cannot deserialize.
+fn validate_pumpswap_fee_config_data(data: &[u8]) -> Result<()> {
+    require!(
+        data.get(0..8) == Some(&PUMP_FEES_CONFIG_DISCRIMINATOR),
+        GuardError::InvalidPumpSwapFeeConfig
+    );
+    let mut cursor = 65usize; // discriminator + bump + admin + flat_fees
+    let fee_tier_count = read_pumpswap_u32(data, cursor)? as usize;
+    cursor = cursor
+        .checked_add(4)
+        .and_then(|value| {
+            fee_tier_count
+                .checked_mul(40)
+                .and_then(|size| value.checked_add(size))
+        })
+        .ok_or_else(|| error!(GuardError::InvalidPumpSwapFeeConfig))?;
+    let stable_fee_tier_count = read_pumpswap_u32(data, cursor)? as usize;
+    let required = cursor
+        .checked_add(4)
+        .and_then(|value| {
+            stable_fee_tier_count
+                .checked_mul(40)
+                .and_then(|size| value.checked_add(size))
+        })
+        .ok_or_else(|| error!(GuardError::InvalidPumpSwapFeeConfig))?;
+    require!(data.len() >= required, GuardError::InvalidPumpSwapFeeConfig);
+    Ok(())
+}
+
+fn validate_pumpswap_user_volume_data(data: &[u8], payer: &Pubkey) -> Result<()> {
+    require!(
+        data.len() >= 90
+            && data.get(0..8) == Some(&PUMP_USER_VOLUME_DISCRIMINATOR)
+            && read_pumpswap_pubkey(data, 8)? == *payer,
+        GuardError::InvalidPumpSwapUserVolumeAccumulator
+    );
+    Ok(())
+}
+
 fn validate_pumpswap_shared_accounts(
     payer: &Pubkey,
     global_config: &AccountInfo,
@@ -1291,18 +1346,18 @@ fn validate_pumpswap_shared_accounts(
         GuardError::InvalidPumpSwapFeeConfig
     );
     let fee_data = fee_config.try_borrow_data()?;
-    require!(
-        fee_data.len() >= 8 && fee_data.get(0..8) == Some(&PUMP_FEES_CONFIG_DISCRIMINATOR),
-        GuardError::InvalidPumpSwapFeeConfig
-    );
-    let expected_fee_config = Pubkey::find_program_address(
+    validate_pumpswap_fee_config_data(&fee_data)?;
+    let (expected_fee_config, expected_fee_bump) = Pubkey::find_program_address(
         &[b"fee_config", PUMP_SWAP_PROGRAM_ID.as_ref()],
         &PUMP_FEES_PROGRAM_ID,
-    )
-    .0;
+    );
     require_keys_eq!(
         fee_config.key(),
         expected_fee_config,
+        GuardError::InvalidPumpSwapFeeConfig
+    );
+    require!(
+        fee_data.get(8).copied() == Some(expected_fee_bump),
         GuardError::InvalidPumpSwapFeeConfig
     );
     drop(fee_data);
@@ -1325,12 +1380,7 @@ fn validate_pumpswap_shared_accounts(
         GuardError::InvalidPumpSwapUserVolumeAccumulator
     );
     let volume_data = user_volume_accumulator.try_borrow_data()?;
-    require!(
-        volume_data.len() >= 82
-            && volume_data.get(0..8) == Some(&PUMP_USER_VOLUME_DISCRIMINATOR)
-            && read_pumpswap_pubkey(&volume_data, 8)? == *payer,
-        GuardError::InvalidPumpSwapUserVolumeAccumulator
-    );
+    validate_pumpswap_user_volume_data(&volume_data, payer)?;
     let expected_event_authority =
         Pubkey::find_program_address(&[b"__event_authority"], &PUMP_SWAP_PROGRAM_ID).0;
     require_keys_eq!(
@@ -2152,13 +2202,9 @@ pub mod apexco_profit_guard {
             ctx.accounts.intermediate_token_account.amount == intermediate_before,
             GuardError::IntermediateFloorNotMet
         );
-        let returned = ctx
-            .accounts
-            .base_token_account
-            .amount
-            .checked_sub(base_before)
-            .ok_or_else(|| error!(GuardError::AmountOverflow))?;
-        require!(returned >= minimum_return, GuardError::ProfitFloorNotMet);
+        // The second Raydium CPI enforces minimum_return as its gross output floor.
+        // Net profitability is checked below against the post-route base balance,
+        // including all configured cost budgets. Do not compare net delta to gross output.
         let required = required_balance_with_cost_budgets(
             base_before,
             min_net_profit_lamports,
@@ -3761,5 +3807,44 @@ mod raydium_clmm_simulation_return_tests {
             .collect();
         assert_eq!(values, vec![100, 90, 1_000, 1_120, 5, 5, 100, 5, 10, 15]);
         assert_eq!(data.len(), 89);
+    }
+}
+
+#[cfg(test)]
+mod pumpswap_account_layout_tests {
+    use super::*;
+
+    #[test]
+    fn fee_config_accepts_borsh_fee_tier_vectors() {
+        let mut data = vec![0u8; 153];
+        data[..8].copy_from_slice(&PUMP_FEES_CONFIG_DISCRIMINATOR);
+        data[65..69].copy_from_slice(&1u32.to_le_bytes());
+        data[109..113].copy_from_slice(&1u32.to_le_bytes());
+        assert!(validate_pumpswap_fee_config_data(&data).is_ok());
+    }
+
+    #[test]
+    fn fee_config_rejects_discriminator_only_fixture() {
+        let mut data = vec![0u8; 8];
+        data.copy_from_slice(&PUMP_FEES_CONFIG_DISCRIMINATOR);
+        assert!(validate_pumpswap_fee_config_data(&data).is_err());
+    }
+
+    #[test]
+    fn fee_config_rejects_truncated_fee_tier_vector() {
+        let mut data = vec![0u8; 73];
+        data[..8].copy_from_slice(&PUMP_FEES_CONFIG_DISCRIMINATOR);
+        data[65..69].copy_from_slice(&1u32.to_le_bytes());
+        assert!(validate_pumpswap_fee_config_data(&data).is_err());
+    }
+
+    #[test]
+    fn user_volume_accumulator_requires_discriminator_and_all_82_field_bytes() {
+        let payer = Pubkey::new_unique();
+        let mut data = vec![0u8; 90];
+        data[..8].copy_from_slice(&PUMP_USER_VOLUME_DISCRIMINATOR);
+        data[8..40].copy_from_slice(payer.as_ref());
+        assert!(validate_pumpswap_user_volume_data(&data, &payer).is_ok());
+        assert!(validate_pumpswap_user_volume_data(&data[..82], &payer).is_err());
     }
 }
