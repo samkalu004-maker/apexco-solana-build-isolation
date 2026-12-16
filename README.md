@@ -9,6 +9,14 @@ not enable live execution.
 - Raydium CPMM: exact-input guarded swap and two-pool WSOL -> SPL token -> WSOL
   round trip, with measured intermediate-token deltas and a final WSOL balance
   floor.
+- PumpSwap V2: guarded atomic two-pool WSOL -> SPL token -> WSOL round trip.
+  It validates pool state, GlobalConfig, fee config, the preinitialized
+  UserVolumeAccumulator and approved buyback-recipient ATA; invokes
+  buy_exact_quote_in_v2 then sell_v2 using only the measured first-leg token
+  delta; and checks that intermediate inventory is restored and the final
+  WSOL balance clears the configured net-profit and caller cost budgets.
+  Local tests use a test-only PumpSwap processor, not the deployed PumpSwap
+  binary, so they validate APEXCO account plumbing and atomic rollback only.
 - Raydium CLMM: SwapV2 CPI adapter, currently classic SPL Token only. It
   validates the pool owner/discriminator, config and observation links, mint
   and vault mapping, requires both vault token-account authorities to equal
@@ -32,11 +40,11 @@ not enable live execution.
   reverts the transaction.
 - Native SOL wrap/unwrap handlers use the canonical WSOL mint and an existing
   wallet-owned WSOL account.
-- ProgramTest local-validator tests use test-only mock token and DEX processors
-  to exercise both mixed-route orders, reject invalid Meteora pool/bin-array
-  and Orca tick-array accounts, and verify rollback when the second DEX CPI
-  fails. These mocks test APEXCO account plumbing and transaction atomicity;
-  they do not execute the real Raydium, Meteora or Orca binaries.
+- ProgramTest local-validator tests use the real SPL Token processor and
+  test-only mock DEX processors to exercise guarded route plumbing, reject
+  malformed venue accounts, verify measured intermediate deltas, and check
+  rollback when a second CPI or final profit floor fails. The mocks do not
+  execute the real PumpSwap, Raydium, Meteora or Orca binaries.
 
 ## Explicit limitations
 
@@ -51,9 +59,11 @@ not enable live execution.
   and a real Devnet simulation.
 - CLMM and Orca use fixed-size initialized tick arrays; Orca dynamic tick arrays
   are not supported.
-- Pump.fun bonding-curve/PumpSwap execution, FOMO, and GMGN are not implemented
-  as guarded on-chain adapters. GMGN remains discovery-only; FOMO has no
-  verified program/IDL integration in this workspace.
+- Pump.fun bonding-curve execution is not implemented as a guarded adapter.
+  PumpSwap V2 has a guarded source adapter and mock-based local tests, but its
+  CPI has not been verified against the deployed PumpSwap binary on Devnet;
+  do not treat it as production-ready. FOMO has no verified program/IDL
+  integration, and GMGN remains discovery-only.
 - The new CLMM, Meteora and Orca adapters are classic-SPL-only. Token-2022
   pools, transfer hooks and transfer-fee accounting are not supported.
 - Fee/tip budgets are caller-supplied upper bounds, not runtime-measured costs.
